@@ -1,0 +1,114 @@
+package biz.qbsystems.droidthings
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import biz.qbsystems.droidthings.core.Catalog
+import biz.qbsystems.droidthings.core.GenerationConfig
+import biz.qbsystems.droidthings.core.LoraInfo
+import biz.qbsystems.droidthings.core.LoraSetting
+import biz.qbsystems.droidthings.core.ModelInfo
+import biz.qbsystems.droidthings.core.ServerAddress
+import biz.qbsystems.droidthings.core.ServerInfo
+import biz.qbsystems.droidthings.core.Stage
+import biz.qbsystems.droidthings.ui.CreateActions
+import biz.qbsystems.droidthings.ui.CreateScreen
+import biz.qbsystems.droidthings.ui.CreateState
+import biz.qbsystems.droidthings.ui.DroidThingsTheme
+import biz.qbsystems.droidthings.ui.GalleryScreen
+import biz.qbsystems.droidthings.ui.ImageScreen
+import biz.qbsystems.droidthings.ui.ServerScreen
+import biz.qbsystems.droidthings.ui.Tab
+import biz.qbsystems.droidthings.ui.TabBar
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Renders each screen to build/screens and checks the main button. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w400dp-h860dp-xhdpi", application = android.app.Application::class)
+class ScreensTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val model = ModelInfo("z_image_turbo_1.0_q6p.ckpt", "Z Image Turbo 1.0", "z_image", 1024)
+    private val connected = Connection.Connected(
+        ServerInfo(Catalog(listOf(model), listOf(LoraInfo("ink.ckpt", "Ink Wash", "z_image", 0.8f))), true),
+    )
+    private val config = GenerationConfig(model.file, 1024, 768, 8, 1f, 17, 3f, listOf(LoraSetting("ink.ckpt", 0.8f)))
+    private val draft = Draft("A lighthouse in a storm, long exposure, cold blue light", config = config)
+    private val item = GalleryItem("a", 0, draft.prompt, "", model.name, config, 42, 1024, 768)
+
+    private fun show(name: String, tab: Tab, dark: Boolean = true, content: @Composable (Modifier) -> Unit) {
+        compose.setContent {
+            DroidThingsTheme(dark) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column {
+                        content(Modifier.weight(1f))
+                        TabBar(tab) {}
+                    }
+                }
+            }
+        }
+        shoot(name)
+    }
+
+    private fun shoot(name: String) {
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream()
+            .use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun ready() {
+        var pressed = 0
+        show("create", Tab.CREATE) { CreateScreen(CreateState(draft, connected), CreateActions(generate = { pressed++ }), it) }
+        compose.onNodeWithText("Generate").assertIsEnabled().performClick()
+        assertEquals(1, pressed)
+    }
+
+    @Test fun lightTheme() = show("create-light", Tab.CREATE, dark = false) {
+        CreateScreen(CreateState(draft, connected), CreateActions(), it)
+    }
+
+    @Test fun needsPrompt() {
+        show("create-empty", Tab.CREATE) { CreateScreen(CreateState(Draft(config = config), connected), CreateActions(), it) }
+        compose.onNodeWithText("Generate").assertIsNotEnabled()
+    }
+
+    @Test fun running() {
+        val preview = Bitmap.createBitmap(IntArray(128 * 96) { (0xff shl 24) or ((it % 128) shl 17) or 0x4060 }, 128, 96, Bitmap.Config.ARGB_8888)
+        show("running", Tab.CREATE) {
+            CreateScreen(CreateState(draft, connected, Running(1, 2, 8, Stage.SAMPLING, 5, preview)), CreateActions(), it)
+        }
+        compose.onNodeWithText("Cancel").assertIsEnabled()
+    }
+
+    @Test @Config(qualifiers = "w400dp-h2100dp-xhdpi")
+    fun settings() = show("settings", Tab.CREATE) {
+        CreateScreen(CreateState(draft, connected, error = "Can't reach Draw Things."), CreateActions(), it, expanded = true)
+    }
+
+    @Test fun server() = show("server", Tab.SERVER) {
+        ServerScreen(ServerAddress("192.168.1.20"), connected, {}, it)
+    }
+
+    @Test fun gallery() = show("gallery", Tab.GALLERY) { GalleryScreen(emptyList(), { File("x") }, {}, it) }
+
+    @Test fun image() = show("image", Tab.GALLERY) { ImageScreen(item, File("x"), {}, {}, {}, {}, {}) }
+}
