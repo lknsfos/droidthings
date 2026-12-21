@@ -7,6 +7,7 @@ import biz.qbsystems.droidthings.core.Catalog
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.ServerAddress
+import biz.qbsystems.droidthings.ui.Tab
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,21 +30,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val messageState = MutableStateFlow<String?>(null)
     val message = messageState.asStateFlow()
 
+    // Kept here and not in the saved state: after a restart the app should open on Create.
+    private val tabState = MutableStateFlow(if (server.address.value == null) Tab.SERVER else Tab.CREATE)
+    val tab = tabState.asStateFlow()
+
+    private val gridState = MutableStateFlow(app.settings.galleryAsGrid)
+    val galleryAsGrid = gridState.asStateFlow()
+
+    private val crashState = MutableStateFlow(CrashReport.read(app))
+    val crash = crashState.asStateFlow()
+
     private val catalog: Catalog
-        get() = (server.connection.value as? Connection.Connected)?.info?.catalog ?: Catalog()
+        get() = server.info.value?.catalog ?: Catalog()
 
     init {
         viewModelScope.launch { gallery.load() }
         viewModelScope.launch { draftState.debounce(400).collect { app.settings.draft = it } }
         viewModelScope.launch {
-            combine(server.connection, server.recommended) { connection, _ -> connection }.collect { connection ->
-                val models = (connection as? Connection.Connected)?.info?.catalog?.models.orEmpty()
+            combine(server.info, server.recommended) { info, _ -> info }.collect { info ->
+                val models = info?.catalog?.models.orEmpty()
                 val current = draftState.value.config.model
                 if (models.isNotEmpty() && models.none { it.file == current }) selectModel(models.first())
                 // Recommended settings can arrive after the first model was picked.
                 else models.find { it.file == current }?.let { if (app.settings.modelConfig(it.file) == null) resetModel(it) }
             }
         }
+    }
+
+    fun openTab(tab: Tab) {
+        tabState.value = tab
+    }
+
+    fun showGalleryAsGrid(grid: Boolean) {
+        gridState.value = grid
+        app.settings.galleryAsGrid = grid
+    }
+
+    fun dismissCrash() {
+        CrashReport.clear(app)
+        crashState.value = null
     }
 
     fun edit(change: (Draft) -> Draft) = draftState.update(change)
@@ -71,7 +96,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun generate() {
         val draft = draftState.value
-        generator.start(draft, catalog.models.find { it.file == draft.config.model })
+        generator.add(draft, catalog.models.find { it.file == draft.config.model })
     }
 
     fun reuse(item: GalleryItem) {

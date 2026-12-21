@@ -7,6 +7,23 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 
+/** A readable name for the architecture ids that Draw Things uses, such as "sdxl_base_v0.9". */
+fun architectureName(version: String?): String = when {
+    version == null -> "Unknown"
+    version == "v1" -> "SD 1.5"
+    version == "v2" -> "SD 2"
+    version == "ssd_1b" -> "SSD-1B"
+    version == "sdxl_base_v0.9" -> "SDXL"
+    version == "sdxl_refiner_v0.9" -> "SDXL Refiner"
+    version == "sd3" -> "SD 3"
+    version == "sd3_large" -> "SD 3.5 Large"
+    version == "flux1" -> "FLUX.1"
+    version == "flux2" -> "FLUX.2"
+    version.startsWith("flux2_") -> "FLUX.2 ${version.removePrefix("flux2_").uppercase()}"
+    version.startsWith("wan_v") -> "Wan ${version.removePrefix("wan_v").replace('_', ' ').uppercase()}"
+    else -> version.split('_').joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
+}
+
 data class ModelInfo(val file: String, val name: String, val version: String?, val defaultSize: Int)
 
 data class LoraInfo(val file: String, val name: String, val version: String?, val weight: Float)
@@ -17,8 +34,10 @@ data class Catalog(
     val loras: List<LoraInfo> = emptyList(),
     val files: Set<String> = emptySet(),
 ) {
-    fun lorasFor(model: ModelInfo?): List<LoraInfo> =
-        if (model?.version == null) loras else loras.filter { it.version == null || it.version == model.version }
+    /** LoRAs made for the architecture of the model, and all the others. */
+    fun lorasFor(model: ModelInfo?): Pair<List<LoraInfo>, List<LoraInfo>> =
+        if (model?.version == null) loras to emptyList()
+        else loras.partition { it.version == null || it.version == model.version }
 
     companion object {
         internal fun parse(models: ByteArray, loras: ByteArray, files: List<String>) = Catalog(

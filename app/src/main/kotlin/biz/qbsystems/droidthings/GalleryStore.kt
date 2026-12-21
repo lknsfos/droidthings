@@ -52,7 +52,7 @@ class GalleryStore(private val context: Context) {
         file(item).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         // The details are written last, so a half written picture never shows up.
         details(item).writeText(json.encodeToString(item))
-        state.update { listOf(item) + it }
+        state.update { items -> listOf(item) + items.filterNot { it.id == item.id } }
     }
 
     suspend fun delete(item: GalleryItem) = withContext(Dispatchers.IO) {

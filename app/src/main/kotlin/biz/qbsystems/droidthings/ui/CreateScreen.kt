@@ -1,7 +1,6 @@
 package biz.qbsystems.droidthings.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -10,11 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,10 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,36 +37,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.Connection
 import biz.qbsystems.droidthings.Draft
-import biz.qbsystems.droidthings.GalleryItem
 import biz.qbsystems.droidthings.R
 import biz.qbsystems.droidthings.Running
 import biz.qbsystems.droidthings.core.Catalog
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ModelInfo
-import coil3.compose.AsyncImage
-import java.io.File
 import kotlin.math.abs
 import kotlin.math.sqrt
 
 data class CreateState(
     val draft: Draft,
     val connection: Connection,
+    val catalog: Catalog = Catalog(),
+    val hasServer: Boolean = true,
     val running: Running? = null,
-    val latest: GalleryItem? = null,
-    val latestFile: File? = null,
-    val error: String? = null,
+    /** Jobs behind the one that is running. */
+    val waiting: Int = 0,
 ) {
-    val catalog: Catalog get() = (connection as? Connection.Connected)?.info?.catalog ?: Catalog()
     val model: ModelInfo? get() = catalog.models.find { it.file == draft.config.model }
-    val canGenerate get() = connection is Connection.Connected && draft.config.model.isNotEmpty() && draft.prompt.isNotBlank()
+
+    /** A job may be added while the Mac is out of reach. It then waits in the queue. */
+    val canGenerate get() = hasServer && draft.config.model.isNotEmpty() && draft.prompt.isNotBlank()
 }
 
 class CreateActions(
@@ -82,9 +73,7 @@ class CreateActions(
     val resetModel: (ModelInfo) -> Unit = {},
     val typeModel: (String) -> Unit = {},
     val generate: () -> Unit = {},
-    val cancel: () -> Unit = {},
-    val dismissError: () -> Unit = {},
-    val openImage: (GalleryItem) -> Unit = {},
+    val openQueue: () -> Unit = {},
     val openServer: () -> Unit = {},
 )
 
@@ -99,14 +88,12 @@ fun CreateScreen(state: CreateState, actions: CreateActions, modifier: Modifier 
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             ConnectionRow(state.connection, actions.openServer)
-            Canvas(state, actions.openImage)
-            state.error?.let { ErrorCard(it, actions.dismissError) }
             OutlinedTextField(
                 value = state.draft.prompt,
                 onValueChange = { text -> actions.edit { it.copy(prompt = text) } },
                 label = { Text("Describe the image") },
-                minLines = 3,
-                maxLines = 8,
+                minLines = 5,
+                maxLines = 12,
                 shape = MaterialTheme.shapes.medium,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth(),
@@ -184,74 +171,11 @@ private fun ConnectionRow(connection: Connection, onClick: () -> Unit) = Row(
     }
 }
 
-/** The picture area. It takes the shape of the image that is being made. */
-@Composable
-private fun Canvas(state: CreateState, onOpen: (GalleryItem) -> Unit) {
-    val running = state.running
-    val latest = state.latest
-    val config = state.draft.config
-    val ratio = if (running == null && latest != null) latest.width.toFloat() / latest.height
-    else config.width.toFloat() / config.height
-    Box(Modifier.fillMaxWidth().heightIn(max = 420.dp), contentAlignment = Alignment.Center) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 1f),
-        ) {
-            when {
-                running != null -> {
-                    val preview = running.preview
-                    if (preview != null) {
-                        Image(
-                            preview.asImageBitmap(), "Preview of the image being made",
-                            Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        EmptyCanvas(running.label)
-                    }
-                }
-                latest != null -> AsyncImage(
-                    model = state.latestFile,
-                    contentDescription = latest.prompt,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().clickable(onClickLabel = "Open") { onOpen(latest) },
-                )
-                else -> EmptyCanvas("Your image appears here")
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyCanvas(text: String) = Column(
-    Modifier.fillMaxSize().padding(16.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.Center,
-) {
-    Icon(
-        painterResource(R.drawable.ic_create), null,
-        Modifier.size(36.dp), tint = MaterialTheme.colorScheme.outline,
-    )
-    Spacer(Modifier.height(10.dp))
-    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-}
-
-@Composable
-private fun ErrorCard(message: String, onDismiss: () -> Unit) = Surface(
-    color = MaterialTheme.colorScheme.errorContainer,
-    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-    shape = MaterialTheme.shapes.medium,
-) {
-    Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(message, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
-        IconButton(onDismiss) { Icon(painterResource(R.drawable.ic_close), "Dismiss", Modifier.size(20.dp)) }
-    }
-}
-
 @Composable
 private fun ModelRow(state: CreateState, actions: CreateActions, onPick: () -> Unit) {
     val connected = state.connection is Connection.Connected
-    if (connected && state.catalog.models.isEmpty()) {
+    val models = state.catalog.models
+    if (connected && models.isEmpty()) {
         OutlinedTextField(
             value = state.draft.config.model,
             onValueChange = actions.typeModel,
@@ -265,7 +189,7 @@ private fun ModelRow(state: CreateState, actions: CreateActions, onPick: () -> U
     }
     Surface(
         onClick = onPick,
-        enabled = connected,
+        enabled = models.isNotEmpty(),
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
@@ -319,28 +243,46 @@ private fun BottomAction(state: CreateState, actions: CreateActions) = Surface(
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         val running = state.running
         if (running != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(running.label, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    val fraction = running.fraction
-                    if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else LinearProgressIndicator({ fraction }, Modifier.fillMaxWidth())
+            Column(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                    .clickable(onClickLabel = "Open the queue", onClick = actions.openQueue).padding(bottom = 12.dp),
+            ) {
+                Row {
+                    Text(running.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    if (state.waiting > 0) {
+                        Text(
+                            "${state.waiting} waiting",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                Spacer(Modifier.width(16.dp))
-                OutlinedButton(actions.cancel) { Text("Cancel") }
+                Spacer(Modifier.height(8.dp))
+                RunningBar(running)
             }
-        } else if (state.connection is Connection.Connected || state.connection is Connection.Connecting) {
+        }
+        if (!state.hasServer) {
+            TextButton(actions.openServer, Modifier.fillMaxWidth().height(52.dp)) { Text("Connect to your Mac") }
+        } else {
             Button(
                 onClick = actions.generate,
                 enabled = state.canGenerate,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 val count = state.draft.count
-                Text(if (count == 1) "Generate" else "Generate $count images")
+                Text(
+                    when {
+                        running != null -> if (count == 1) "Add to queue" else "Add $count images to queue"
+                        else -> if (count == 1) "Generate" else "Generate $count images"
+                    },
+                )
             }
-        } else {
-            TextButton(actions.openServer, Modifier.fillMaxWidth().height(52.dp)) { Text("Connect to your Mac") }
         }
     }
+}
+
+@Composable
+internal fun RunningBar(running: Running) {
+    val fraction = running.fraction
+    if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else LinearProgressIndicator({ fraction }, Modifier.fillMaxWidth())
 }

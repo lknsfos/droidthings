@@ -121,7 +121,7 @@ class DrawThingsClient(private val address: ServerAddress, private val clientNam
     }.flowOn(Dispatchers.Default)
 
     private fun decode(data: ByteString) = try {
-        Tensor.parse(data.toByteArray()).toImage()
+        Tensor.decodeImage(data.toByteArray())
     } catch (e: IllegalArgumentException) {
         throw DrawThingsException(DrawThingsException.Reason.SERVER_ERROR, "Could not read the image: ${e.message}", e)
     }

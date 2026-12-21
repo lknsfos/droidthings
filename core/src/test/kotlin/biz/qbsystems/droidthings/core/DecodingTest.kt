@@ -20,9 +20,9 @@ class DecodingTest {
         }
     }
 
-    @Test fun `uncompressed half float image`() = assertMatchesReference(Tensor.parse(resource("image_raw.bin")).toImage())
+    @Test fun `uncompressed half float image`() = assertMatchesReference(Tensor.decodeImage(resource("image_raw.bin")))
 
-    @Test fun `fpzip compressed image`() = assertMatchesReference(Tensor.parse(resource("image_fpzip.bin")).toImage())
+    @Test fun `fpzip compressed image`() = assertMatchesReference(Tensor.decodeImage(resource("image_fpzip.bin")))
 
     @Test fun `lossless fpzip with several fields`() {
         val result = Fpzip.decompress(resource("full_fpzip.bin"))

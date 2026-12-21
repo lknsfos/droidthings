@@ -11,7 +11,12 @@ class DroidThingsApp : Application() {
     val settings by lazy { SettingsStore(this) }
     val gallery by lazy { GalleryStore(this) }
     val server by lazy { ServerRepository(this, settings, scope) }
-    val generator by lazy { Generator(this, server, gallery, scope) }
+    val generator by lazy { Generator(this, server, settings, gallery, scope) }
+
+    override fun onCreate() {
+        super.onCreate()
+        CrashReport.install(this)
+    }
 
     companion object {
         /** Shown on the Mac as the device that asked for the image. */

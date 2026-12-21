@@ -37,12 +37,17 @@ class ServerRepository(
     private val connectionState = MutableStateFlow<Connection>(Connection.NotSetUp)
     val connection = connectionState.asStateFlow()
 
+    /** The last known models. They stay usable while the Mac is asleep or out of reach. */
+    private val infoState = MutableStateFlow<ServerInfo?>(null)
+    val info = infoState.asStateFlow()
+
     private val recommendedState = MutableStateFlow(RecommendedSettings(emptyList()))
     val recommended = recommendedState.asStateFlow()
 
     private var connecting: Job? = null
 
     fun connect(address: ServerAddress) {
+        if (address != addressState.value) infoState.value = null
         settings.address = address
         addressState.value = address
         refresh()
@@ -57,7 +62,7 @@ class ServerRepository(
         connecting = scope.launch {
             loadRecommended()
             connectionState.value = try {
-                client(target).use { Connection.Connected(it.connect()) }
+                client(target).use { it.connect() }.let { infoState.value = it; Connection.Connected(it) }
             } catch (e: DrawThingsException) {
                 Connection.Failed(e.userMessage())
             } catch (e: IllegalArgumentException) {

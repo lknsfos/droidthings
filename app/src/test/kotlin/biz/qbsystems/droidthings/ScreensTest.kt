@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -28,6 +29,8 @@ import biz.qbsystems.droidthings.ui.CreateState
 import biz.qbsystems.droidthings.ui.DroidThingsTheme
 import biz.qbsystems.droidthings.ui.GalleryScreen
 import biz.qbsystems.droidthings.ui.ImageScreen
+import biz.qbsystems.droidthings.ui.LoraSheet
+import biz.qbsystems.droidthings.ui.QueueScreen
 import biz.qbsystems.droidthings.ui.ServerScreen
 import biz.qbsystems.droidthings.ui.Tab
 import biz.qbsystems.droidthings.ui.TabBar
@@ -48,9 +51,14 @@ class ScreensTest {
     @get:Rule val compose = createComposeRule()
 
     private val model = ModelInfo("z_image_turbo_1.0_q6p.ckpt", "Z Image Turbo 1.0", "z_image", 1024)
-    private val connected = Connection.Connected(
-        ServerInfo(Catalog(listOf(model), listOf(LoraInfo("ink.ckpt", "Ink Wash", "z_image", 0.8f))), true),
+    private val catalog = Catalog(
+        listOf(model),
+        listOf(
+            LoraInfo("ink.ckpt", "Ink Wash", "z_image", 0.8f), LoraInfo("film.ckpt", "Film Grain", "z_image", 0.6f),
+            LoraInfo("xl.ckpt", "Offset Noise", "sdxl_base_v0.9", 0.6f), LoraInfo("f.ckpt", "Turbo", "flux1", 0.6f),
+        ),
     )
+    private val connected = Connection.Connected(ServerInfo(catalog, true))
     private val config = GenerationConfig(model.file, 1024, 768, 8, 1f, 17, 3f, listOf(LoraSetting("ink.ckpt", 0.8f)))
     private val draft = Draft("A lighthouse in a storm, long exposure, cold blue light", config = config)
     private val item = GalleryItem("a", 0, draft.prompt, "", model.name, config, 42, 1024, 768)
@@ -61,7 +69,7 @@ class ScreensTest {
                 Surface(Modifier.fillMaxSize()) {
                     Column {
                         content(Modifier.weight(1f))
-                        TabBar(tab) {}
+                        TabBar(tab, 2) {}
                     }
                 }
             }
@@ -77,38 +85,65 @@ class ScreensTest {
 
     @Test fun ready() {
         var pressed = 0
-        show("create", Tab.CREATE) { CreateScreen(CreateState(draft, connected), CreateActions(generate = { pressed++ }), it) }
+        show("create", Tab.CREATE) { CreateScreen(CreateState(draft, connected, catalog), CreateActions(generate = { pressed++ }), it) }
         compose.onNodeWithText("Generate").assertIsEnabled().performClick()
         assertEquals(1, pressed)
     }
 
     @Test fun lightTheme() = show("create-light", Tab.CREATE, dark = false) {
-        CreateScreen(CreateState(draft, connected), CreateActions(), it)
+        CreateScreen(CreateState(draft, connected, catalog), CreateActions(), it)
     }
 
     @Test fun needsPrompt() {
-        show("create-empty", Tab.CREATE) { CreateScreen(CreateState(Draft(config = config), connected), CreateActions(), it) }
+        show("create-empty", Tab.CREATE) { CreateScreen(CreateState(Draft(config = config), connected, catalog), CreateActions(), it) }
         compose.onNodeWithText("Generate").assertIsNotEnabled()
     }
 
+    private val preview =
+        Bitmap.createBitmap(IntArray(128 * 96) { (0xff shl 24) or ((it % 128) shl 17) or 0x4060 }, 128, 96, Bitmap.Config.ARGB_8888)
+    private val progress = Running("1", 1, 2, 8, Stage.SAMPLING, 5, preview)
+
     @Test fun running() {
-        val preview = Bitmap.createBitmap(IntArray(128 * 96) { (0xff shl 24) or ((it % 128) shl 17) or 0x4060 }, 128, 96, Bitmap.Config.ARGB_8888)
-        show("running", Tab.CREATE) {
-            CreateScreen(CreateState(draft, connected, Running(1, 2, 8, Stage.SAMPLING, 5, preview)), CreateActions(), it)
+        show("running", Tab.CREATE) { CreateScreen(CreateState(draft, connected, catalog, running = progress, waiting = 1), CreateActions(), it) }
+        compose.onNodeWithText("Add to queue").assertIsEnabled()
+        compose.onNodeWithContentDescription("Preview of the image being made").assertDoesNotExist()
+    }
+
+    @Test fun queue() {
+        var retried = ""
+        val jobs = listOf(
+            QueueItem("1", draft.copy(count = 2), model.name, model.version),
+            QueueItem("2", draft.copy(prompt = "A quiet harbour"), model.name, model.version),
+            QueueItem("3", draft.copy(prompt = "A paper boat"), model.name, model.version, error = "Can't reach Draw Things."),
+        )
+        show("queue", Tab.QUEUE) { QueueScreen(jobs, progress, {}, { id -> retried = id }, {}, {}, it) }
+        compose.onNodeWithText("Try again").performClick()
+        assertEquals("3", retried)
+    }
+
+    @Test fun loras() {
+        compose.setContent {
+            DroidThingsTheme(true) {
+                val (matching, others) = catalog.lorasFor(model)
+                LoraSheet("Z Image", matching, others, {}, {}, expanded = true)
+            }
         }
-        compose.onNodeWithText("Cancel").assertIsEnabled()
+        compose.onNodeWithText("Film Grain").assertExists()
+        compose.onNodeWithText("SDXL").assertExists()
     }
 
     @Test @Config(qualifiers = "w400dp-h2100dp-xhdpi")
     fun settings() = show("settings", Tab.CREATE) {
-        CreateScreen(CreateState(draft, connected, error = "Can't reach Draw Things."), CreateActions(), it, expanded = true)
+        CreateScreen(CreateState(draft, connected, catalog), CreateActions(), it, expanded = true)
     }
 
     @Test fun server() = show("server", Tab.SERVER) {
         ServerScreen(ServerAddress("192.168.1.20"), connected, {}, it)
     }
 
-    @Test fun gallery() = show("gallery", Tab.GALLERY) { GalleryScreen(emptyList(), { File("x") }, {}, it) }
+    @Test fun gallery() = show("gallery", Tab.GALLERY) { 
+        GalleryScreen(listOf(item, item.copy(id = "b", prompt = "A paper boat")), { File("x") }, false, {}, {}, it)
+    }
 
     @Test fun image() = show("image", Tab.GALLERY) { ImageScreen(item, File("x"), {}, {}, {}, {}, {}) }
 }

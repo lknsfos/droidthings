@@ -12,24 +12,6 @@ class PixelImage(val width: Int, val height: Int, val argb: IntArray)
  */
 class Tensor(val width: Int, val height: Int, val channels: Int, val values: FloatArray) {
 
-    /** Final images hold values from -1 to 1. */
-    fun toImage(): PixelImage {
-        require(channels == 1 || channels == 3 || channels == 4) { "Unexpected channel count $channels" }
-        val pixels = IntArray(width * height)
-        var i = 0
-        for (p in pixels.indices) {
-            val r = toByte(values[i])
-            val g = if (channels >= 3) toByte(values[i + 1]) else r
-            val b = if (channels >= 3) toByte(values[i + 2]) else r
-            val a = if (channels == 4) toByte(values[i + 3]) else 255
-            pixels[p] = (a shl 24) or (r shl 16) or (g shl 8) or b
-            i += channels
-        }
-        return PixelImage(width, height, pixels)
-    }
-
-    private fun toByte(v: Float) = if (v.isNaN()) 0 else Math.round((v + 1f) * 127.5f).coerceIn(0, 255)
-
     companion object {
         private const val HEADER = 68
         private const val CODEC_NONE = 0
@@ -39,6 +21,37 @@ class Tensor(val width: Int, val height: Int, val channels: Int, val values: Flo
         private const val MAX_VALUES = 64 * 1024 * 1024
 
         fun parse(bytes: ByteArray): Tensor {
+            var values = FloatArray(0)
+            val shape = read(bytes, { values = FloatArray(it.count) }) { i, v -> values[i] = v }
+            return Tensor(shape.width, shape.height, shape.channels, values)
+        }
+
+        /** Decodes a final image, whose values run from -1 to 1, straight into pixels. */
+        fun decodeImage(bytes: ByteArray): PixelImage {
+            var pixels = IntArray(0)
+            var channels = 0
+            val shape = read(bytes, {
+                require(it.channels == 1 || it.channels == 3 || it.channels == 4) { "Unexpected channel count ${it.channels}" }
+                channels = it.channels
+                pixels = IntArray(it.width * it.height) { 0xff shl 24 }
+            }) { i, v ->
+                val byte = if (v.isNaN()) 0 else Math.round((v + 1f) * 127.5f).coerceIn(0, 255)
+                val p = i / channels
+                when (i % channels) {
+                    0 -> pixels[p] = (0xff shl 24) or if (channels == 1) byte * 0x010101 else byte shl 16
+                    1 -> pixels[p] = pixels[p] or (byte shl 8)
+                    2 -> pixels[p] = pixels[p] or byte
+                    else -> pixels[p] = (pixels[p] and 0xffffff) or (byte shl 24)
+                }
+            }
+            return PixelImage(shape.width, shape.height, pixels)
+        }
+
+        private class Shape(val width: Int, val height: Int, val channels: Int) {
+            val count = width * height * channels
+        }
+
+        private fun read(bytes: ByteArray, begin: (Shape) -> Unit, sink: (Int, Float) -> Unit): Shape {
             require(bytes.size > HEADER) { "Tensor is too short" }
             val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             val codec = buffer.getInt(0)
@@ -51,28 +64,29 @@ class Tensor(val width: Int, val height: Int, val channels: Int, val values: Flo
             }
             val count = width.toLong() * height * channels
             require(count <= MAX_VALUES) { "Tensor is too large" }
-            val n = count.toInt()
-            val values = when (codec) {
-                CODEC_FPZIP -> Fpzip.decompress(bytes, HEADER, MAX_VALUES).data
+            val shape = Shape(width, height, channels)
+            val n = shape.count
+            when (codec) {
+                CODEC_FPZIP -> Fpzip.decode(bytes, HEADER, MAX_VALUES, {
+                    require(it == n) { "Tensor data does not match its shape" }
+                    begin(shape)
+                }, sink)
                 CODEC_NONE -> {
-                    buffer.position(HEADER)
-                    when (type) {
-                        TYPE_FLOAT16 -> {
-                            require(buffer.remaining() >= n * 2) { "Tensor data is truncated" }
-                            val shorts = buffer.slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                            FloatArray(n) { halfToFloat(shorts.get(it).toInt()) }
-                        }
-                        TYPE_FLOAT32 -> {
-                            require(buffer.remaining() >= n * 4L) { "Tensor data is truncated" }
-                            FloatArray(n).also { buffer.slice().order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }
-                        }
+                    val size = when (type) {
+                        TYPE_FLOAT16 -> 2
+                        TYPE_FLOAT32 -> 4
                         else -> throw IllegalArgumentException("Unsupported tensor type $type")
+                    }
+                    require(bytes.size - HEADER >= n.toLong() * size) { "Tensor data is truncated" }
+                    begin(shape)
+                    for (i in 0 until n) {
+                        val at = HEADER + i * size
+                        sink(i, if (size == 2) halfToFloat(buffer.getShort(at).toInt()) else buffer.getFloat(at))
                     }
                 }
                 else -> throw IllegalArgumentException("Unsupported tensor codec 0x${codec.toString(16)}")
             }
-            require(values.size >= n) { "Tensor data is truncated" }
-            return Tensor(width, height, channels, values)
+            return shape
         }
 
         internal fun halfToFloat(half: Int): Float {

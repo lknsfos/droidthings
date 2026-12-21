@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
@@ -44,6 +45,7 @@ import biz.qbsystems.droidthings.core.LoraInfo
 import biz.qbsystems.droidthings.core.LoraSetting
 import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.Sampler
+import biz.qbsystems.droidthings.core.architectureName
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -81,8 +83,7 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
                 onRemove = { actions.editConfig { c -> c.copy(loras = c.loras.filterNot { it.file == lora.file }) } },
             )
         }
-        val available = state.catalog.lorasFor(state.model).filter { lora -> config.loras.none { it.file == lora.file } }
-        if (available.isNotEmpty()) TextButton({ pickLora = true }) { Text("Add LoRA") }
+        if (state.catalog.loras.size > config.loras.size) TextButton({ pickLora = true }) { Text("Add LoRA") }
 
         OutlinedTextField(
             value = state.draft.seed?.toString().orEmpty(),
@@ -104,8 +105,11 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
         }
     }
     if (pickLora) {
+        val (matching, others) = state.catalog.lorasFor(state.model)
         LoraSheet(
-            loras = state.catalog.lorasFor(state.model).filter { lora -> config.loras.none { it.file == lora.file } },
+            architecture = architectureName(state.model?.version),
+            matching = matching.filter { lora -> config.loras.none { it.file == lora.file } },
+            others = others,
             onSelect = { lora ->
                 actions.editConfig { it.copy(loras = it.loras + LoraSetting(lora.file, lora.weight)) }
                 pickLora = false
@@ -176,41 +180,82 @@ private fun LoraRow(name: String, weight: Float, onWeight: (Float) -> Unit, onRe
 }
 
 @Composable
-fun ModelSheet(models: List<ModelInfo>, selected: String, onSelect: (ModelInfo) -> Unit, onDismiss: () -> Unit) =
-    PickerSheet("Models", models, { it.name }, { it.file }, { it.file == selected }, onSelect, onDismiss)
-
-@Composable
-fun LoraSheet(loras: List<LoraInfo>, onSelect: (LoraInfo) -> Unit, onDismiss: () -> Unit) =
-    PickerSheet("LoRAs", loras, { it.name }, { it.file }, { false }, onSelect, onDismiss)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> PickerSheet(
-    title: String, options: List<T>, name: (T) -> String, detail: (T) -> String,
-    isSelected: (T) -> Boolean, onSelect: (T) -> Unit, onDismiss: () -> Unit,
-) = ModalBottomSheet(onDismiss) {
-    var search by remember { mutableStateOf("") }
-    Text(title, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
-    if (options.size > 8) {
-        OutlinedTextField(
-            search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-            placeholder = { Text("Search") }, singleLine = true, shape = MaterialTheme.shapes.medium,
-        )
+fun ModelSheet(models: List<ModelInfo>, selected: String, onSelect: (ModelInfo) -> Unit, onDismiss: () -> Unit) {
+    var search by rememberSaveable { mutableStateOf("") }
+    PickerSheet("Models", search, { search = it }, models.size > 8, onDismiss) {
+        items(models.filter { it.name.contains(search, true) || it.file.contains(search, true) }, key = { it.file }) {
+            PickerRow(it.name, architectureName(it.version), it.file == selected) { onSelect(it) }
+        }
     }
-    LazyColumn {
-        items(options.filter { name(it).contains(search, true) || detail(it).contains(search, true) }, key = { detail(it) }) { option ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onSelect(option) }.padding(horizontal = 24.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(name(option), style = MaterialTheme.typography.bodyLarge)
-                    Text(detail(option), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (isSelected(option)) {
-                    Icon(painterResource(R.drawable.ic_check), "Selected", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+}
+
+/** Shows the LoRAs that fit the model. The others are one tap away, because their labels can be wrong. */
+@Composable
+fun LoraSheet(
+    architecture: String, matching: List<LoraInfo>, others: List<LoraInfo>,
+    onSelect: (LoraInfo) -> Unit, onDismiss: () -> Unit, expanded: Boolean = false,
+) {
+    var search by rememberSaveable { mutableStateOf("") }
+    PickerSheet("LoRAs", search, { search = it }, matching.size + others.size > 8, onDismiss) {
+        loraRows(architecture, matching, others, search, expanded, onSelect)
+    }
+}
+
+private fun LazyListScope.loraRows(
+    architecture: String, matching: List<LoraInfo>, others: List<LoraInfo>, search: String,
+    expanded: Boolean, onSelect: (LoraInfo) -> Unit,
+) {
+    fun List<LoraInfo>.found() = filter { it.name.contains(search, true) || it.file.contains(search, true) }
+    item { PickerHeader(if (matching.isEmpty()) "No LoRAs for $architecture" else "For $architecture") }
+    items(matching.found(), key = { it.file }) { PickerRow(it.name, it.file, false) { onSelect(it) } }
+    if (others.isNotEmpty()) item {
+        var open by rememberSaveable { mutableStateOf(expanded) }
+        Column {
+            TextButton({ open = !open }, Modifier.padding(horizontal = 12.dp)) {
+                Text(if (open) "Hide LoRAs for other models" else "Show ${others.size} for other models")
+            }
+            if (open) {
+                for ((version, loras) in others.found().groupBy { it.version }.toSortedMap(compareBy { architectureName(it) })) {
+                    PickerHeader(architectureName(version))
+                    for (lora in loras) PickerRow(lora.name, lora.file, false) { onSelect(lora) }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PickerHeader(text: String) = Text(
+    text, Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 4.dp),
+    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+)
+
+@Composable
+private fun PickerRow(name: String, detail: String, selected: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(name, style = MaterialTheme.typography.bodyLarge)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (selected) {
+        Icon(painterResource(R.drawable.ic_check), "Selected", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickerSheet(
+    title: String, search: String, onSearch: (String) -> Unit, searchable: Boolean, onDismiss: () -> Unit,
+    content: LazyListScope.() -> Unit,
+) = ModalBottomSheet(onDismiss) {
+    Text(title, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+    if (searchable) {
+        OutlinedTextField(
+            search, onSearch, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+            placeholder = { Text("Search") }, singleLine = true, shape = MaterialTheme.shapes.medium,
+        )
+    }
+    LazyColumn(content = content)
 }

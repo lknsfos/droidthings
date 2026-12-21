@@ -9,6 +9,18 @@ object Fpzip {
     class Result(val nx: Int, val ny: Int, val nz: Int, val nf: Int, val data: FloatArray)
 
     fun decompress(input: ByteArray, offset: Int = 0, maxValues: Int = 64 * 1024 * 1024): Result {
+        var data = FloatArray(0)
+        val size = decode(input, offset, maxValues, { data = FloatArray(it) }) { i, v -> data[i] = v }
+        return Result(size[0], size[1], size[2], size[3], data)
+    }
+
+    /**
+     * Hands every value to [sink] in order, so that large images need no array of floats.
+     * [begin] gets the number of values first. Returns nx, ny, nz and nf.
+     */
+    fun decode(
+        input: ByteArray, offset: Int, maxValues: Int, begin: (Int) -> Unit, sink: (Int, Float) -> Unit,
+    ): IntArray {
         val rc = RangeDecoder(input, offset)
         require(
             rc.bits(8) == 'f'.code && rc.bits(8) == 'p'.code && rc.bits(8) == 'z'.code && rc.bits(8) == 0
@@ -24,15 +36,15 @@ object Fpzip {
         require(nx > 0 && ny > 0 && nz > 0 && nf > 0) { "Bad fpzip dimensions" }
         val total = Math.multiplyExact(Math.multiplyExact(nx.toLong(), ny.toLong()), Math.multiplyExact(nz.toLong(), nf.toLong()))
         require(total <= maxValues) { "fpzip array is too large" }
-        val out = FloatArray(total.toInt())
+        begin(total.toInt())
         var position = 0
-        repeat(nf) { position = decodeField(rc, out, position, nx, ny, nz, precision) }
+        repeat(nf) { position = decodeField(rc, sink, position, nx, ny, nz, precision) }
         require(!rc.overrun) { "Truncated fpzip stream" }
-        return Result(nx, ny, nz, nf, out)
+        return intArrayOf(nx, ny, nz, nf)
     }
 
     private fun decodeField(
-        rc: RangeDecoder, out: FloatArray, start: Int, nx: Int, ny: Int, nz: Int, bits: Int,
+        rc: RangeDecoder, sink: (Int, Float) -> Unit, start: Int, nx: Int, ny: Int, nz: Int, bits: Int,
     ): Int {
         val shift = 32 - bits
         val model = SymbolModel(2 * bits + 1)
@@ -70,7 +82,7 @@ object Fpzip {
                         r = r xor ((-(r ushr (bits - 1))).ushrSafe(shift + 1))
                         Float.fromBits(r.inv() shl shift)
                     }
-                    out[o++] = a
+                    sink(o++, a)
                     front[i++ and mask] = a
                 }
             }

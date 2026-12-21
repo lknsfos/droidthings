@@ -7,17 +7,23 @@ import biz.qbsystems.droidthings.core.GenerationEvent
 import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.PixelImage
 import biz.qbsystems.droidthings.core.Stage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import kotlin.random.Random
 
 data class Running(
+    /** The id of the [QueueItem] being made. */
+    val id: String,
     val image: Int,
     val count: Int,
     val steps: Int,
@@ -47,62 +53,137 @@ data class Running(
         }
 }
 
-/** Runs generations outside of any screen, so they go on while the app is in the background. */
+/** One press of Generate. */
+@Serializable
+data class QueueItem(
+    val id: String,
+    val draft: Draft,
+    val modelName: String,
+    val modelVersion: String?,
+    /** Images already made, so that a job goes on where it stopped. */
+    val done: Int = 0,
+    val error: String? = null,
+)
+
+/** Works through the queue outside of any screen, so it goes on while the app is in the background. */
 class Generator(
     private val context: Context,
     private val server: ServerRepository,
+    private val settings: SettingsStore,
     private val gallery: GalleryStore,
     private val scope: CoroutineScope,
 ) {
     private val runningState = MutableStateFlow<Running?>(null)
+
+    /** Null when nothing is being made. */
     val running = runningState.asStateFlow()
 
-    private val latestState = MutableStateFlow<GalleryItem?>(null)
-    val latest = latestState.asStateFlow()
+    private val queueState = MutableStateFlow(settings.queue)
 
-    private val errorState = MutableStateFlow<String?>(null)
-    val error = errorState.asStateFlow()
+    /** Waiting and failed jobs. While [running] is set, the job with its id is the one being made. */
+    val queue = queueState.asStateFlow()
 
-    private var job: Job? = null
+    private var worker: Job? = null
+    private var current: Job? = null
 
-    fun start(draft: Draft, model: ModelInfo?) {
-        val address = server.address.value ?: return
-        if (runningState.value != null) return
-        errorState.value = null
-        runningState.value = Running(1, draft.count, draft.config.steps)
+    fun add(draft: Draft, model: ModelInfo?) {
+        change { it + QueueItem(UUID.randomUUID().toString(), draft, model?.name ?: draft.config.model, model?.version) }
+        resume()
+    }
+
+    fun retry(id: String) {
+        change { items -> items.map { if (it.id == id) it.copy(error = null) else it } }
+        resume()
+    }
+
+    /** Removes a job, and stops it if it is being made. */
+    fun remove(id: String) {
+        change { items -> items.filterNot { it.id == id } }
+        if (runningState.value?.id == id) current?.cancel()
+    }
+
+    fun cancel() {
+        runningState.value?.let { remove(it.id) }
+    }
+
+    fun clear() {
+        change { emptyList() }
+        current?.cancel()
+    }
+
+    /** Stops now and keeps every job. */
+    fun pause() {
+        worker?.cancel()
+    }
+
+    fun resume() {
+        if (worker?.isActive == true || server.address.value == null) return
+        val first = next() ?: return
+        // Set before the service starts, because the service ends itself when nothing runs.
+        runningState.value = first.running()
         GenerationService.start(context)
-        job = scope.launch {
+        worker = scope.launch {
             try {
-                server.client(address).use { client ->
-                    repeat(draft.count) { index ->
-                        val seed = draft.seed?.let { (it + index) and 0xffffffffL } ?: Random.nextLong(1L shl 32)
-                        runningState.value = Running(index + 1, draft.count, draft.config.steps)
-                        client.generate(draft.config, seed, draft.prompt, draft.negativePrompt, model?.version)
-                            .collect { event ->
-                                when (event) {
-                                    is GenerationEvent.Progress -> onProgress(event)
-                                    is GenerationEvent.Finished ->
-                                        event.images.forEachIndexed { n, image -> save(draft, model, seed, n, image) }
-                                }
-                            }
-                    }
+                while (true) {
+                    val item = next() ?: break
+                    runningState.value = item.running()
+                    val job = launch { work(item) }
+                    current = job
+                    job.join()
+                    // Without a connection every other job would fail as well.
+                    if (queueState.value.find { it.id == item.id }?.error == UNREACHABLE) break
                 }
-            } catch (e: DrawThingsException) {
-                errorState.value = e.userMessage()
-            } catch (_: IOException) {
-                errorState.value = "The image arrived but could not be saved. Check the free space on this phone."
             } finally {
                 runningState.value = null
             }
         }
     }
 
-    fun cancel() {
-        job?.cancel()
+    private fun next() = queueState.value.firstOrNull { it.error == null }
+
+    private fun QueueItem.running() = Running(id, done + 1, draft.count, draft.config.steps)
+
+    private fun change(edit: (List<QueueItem>) -> List<QueueItem>) {
+        queueState.update(edit)
+        settings.queue = queueState.value
     }
 
-    fun dismissError() {
-        errorState.value = null
+    private fun update(id: String, edit: (QueueItem) -> QueueItem) =
+        change { items -> items.map { if (it.id == id) edit(it) else it } }
+
+    private suspend fun work(item: QueueItem) {
+        val address = server.address.value ?: return
+        val draft = item.draft
+        val error = try {
+            server.client(address).use { client ->
+                for (index in item.done until draft.count) {
+                    val seed = draft.seed?.let { (it + index) and 0xffffffffL } ?: Random.nextLong(1L shl 32)
+                    runningState.value = Running(item.id, index + 1, draft.count, draft.config.steps)
+                    client.generate(draft.config, seed, draft.prompt, draft.negativePrompt, item.modelVersion)
+                        .collect { event ->
+                            when (event) {
+                                is GenerationEvent.Progress -> onProgress(event)
+                                is GenerationEvent.Finished ->
+                                    event.images.forEachIndexed { n, image -> save(item, seed, n, image) }
+                            }
+                        }
+                    update(item.id) { it.copy(done = index + 1) }
+                }
+            }
+            change { items -> items.filterNot { it.id == item.id } }
+            return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DrawThingsException) {
+            if (e.reason == DrawThingsException.Reason.UNREACHABLE) UNREACHABLE else e.userMessage()
+        } catch (_: IOException) {
+            "The image arrived but could not be saved. Check the free space on this phone."
+        } catch (_: OutOfMemoryError) {
+            "The image is too large for this phone's memory. Try a smaller size or turn off upscaling on the Mac."
+        } catch (e: IllegalArgumentException) {
+            "This job could not be sent: ${e.message}"
+        }
+        update(item.id) { it.copy(error = error) }
     }
 
     private fun onProgress(event: GenerationEvent.Progress) {
@@ -114,22 +195,25 @@ class Generator(
         )
     }
 
-    private suspend fun save(draft: Draft, model: ModelInfo?, seed: Long, part: Int, image: PixelImage) {
+    private suspend fun save(job: QueueItem, seed: Long, part: Int, image: PixelImage) {
         val now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
         val item = GalleryItem(
             id = "$now-$seed" + if (part > 0) "-$part" else "",
             createdAt = System.currentTimeMillis(),
-            prompt = draft.prompt,
-            negativePrompt = draft.negativePrompt,
-            modelName = model?.name ?: draft.config.model,
-            config = draft.config,
+            prompt = job.draft.prompt,
+            negativePrompt = job.draft.negativePrompt,
+            modelName = job.modelName,
+            config = job.draft.config,
             seed = seed,
             width = image.width,
             height = image.height,
         )
         gallery.add(item, image.toBitmap())
-        latestState.value = item
     }
 
     private fun PixelImage.toBitmap(): Bitmap = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)
+
+    private companion object {
+        val UNREACHABLE = DrawThingsException(DrawThingsException.Reason.UNREACHABLE).userMessage()
+    }
 }

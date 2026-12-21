@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.Connection
+import biz.qbsystems.droidthings.CrashReport
 import biz.qbsystems.droidthings.FoundServer
 import biz.qbsystems.droidthings.R
 import biz.qbsystems.droidthings.core.ServerAddress
@@ -47,6 +49,7 @@ import biz.qbsystems.droidthings.discoverServers
 @Composable
 fun ServerScreen(
     address: ServerAddress?, connection: Connection, onConnect: (ServerAddress) -> Unit, modifier: Modifier = Modifier,
+    crash: String? = null, onDismissCrash: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val inspecting = LocalInspectionMode.current
@@ -65,6 +68,7 @@ fun ServerScreen(
     ) {
         Text("Your Mac", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.titleLarge)
         Status(connection)
+        if (crash != null) CrashCard({ context.startActivity(CrashReport.shareIntent(crash)) }, onDismissCrash)
 
         if (found.isNotEmpty()) {
             Text("Found on this network", style = MaterialTheme.typography.titleSmall)
@@ -145,6 +149,23 @@ fun ServerScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun CrashCard(onShare: () -> Unit, onDismiss: () -> Unit) = Surface(
+    color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth(),
+) {
+    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp)) {
+        Text("DroidThings closed unexpectedly", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "The report says what went wrong in the app. It has no prompts or images.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row {
+            TextButton(onShare) { Text("Share report") }
+            TextButton(onDismiss) { Text("Dismiss") }
+        }
     }
 }
 

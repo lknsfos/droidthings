@@ -30,6 +30,15 @@ class SettingsStore(context: Context) {
         get() = read("draft")
         set(value) = write("draft", value)
 
+    /** Jobs that were not finished when the app was closed. */
+    var queue: List<QueueItem>
+        get() = read("queue") ?: emptyList()
+        set(value) = write("queue", value)
+
+    var galleryAsGrid: Boolean
+        get() = read("galleryAsGrid") ?: false
+        set(value) = write("galleryAsGrid", value)
+
     /** The settings last used with each model. */
     fun modelConfig(file: String): GenerationConfig? = read("model:$file")
 

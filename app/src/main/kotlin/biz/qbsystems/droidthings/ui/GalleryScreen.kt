@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -27,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,38 +49,83 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.GalleryItem
 import biz.qbsystems.droidthings.R
 import biz.qbsystems.droidthings.core.Sampler
 import coil3.compose.AsyncImage
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
-fun GalleryScreen(items: List<GalleryItem>, file: (GalleryItem) -> File, onOpen: (GalleryItem) -> Unit, modifier: Modifier = Modifier) {
+fun GalleryScreen(
+    items: List<GalleryItem>, file: (GalleryItem) -> File, asGrid: Boolean, onAsGrid: (Boolean) -> Unit,
+    onOpen: (GalleryItem) -> Unit, modifier: Modifier = Modifier,
+) {
     Column(modifier.padding(horizontal = 16.dp)) {
-        Text("Gallery", Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.titleLarge)
-        if (items.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Gallery", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            ViewButton(R.drawable.ic_list, "Show as list", !asGrid) { onAsGrid(false) }
+            ViewButton(R.drawable.ic_grid, "Show as thumbnails", asGrid) { onAsGrid(true) }
+        }
+        when {
+            items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Images you make are kept here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else {
-            LazyVerticalGrid(
+            asGrid -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(110.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 items(items, key = { it.id }) { item ->
-                    AsyncImage(
-                        model = file(item),
-                        contentDescription = item.prompt,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.surfaceContainer).clickable { onOpen(item) },
-                    )
+                    Thumbnail(item, file(item), Modifier.aspectRatio(1f).clickable { onOpen(item) })
                 }
             }
+            else -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(items, key = { it.id }) { item -> GalleryRow(item, file(item)) { onOpen(item) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewButton(icon: Int, label: String, selected: Boolean, onClick: () -> Unit) = IconToggleButton(selected, { onClick() }) {
+    Icon(
+        painterResource(icon), label,
+        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun Thumbnail(item: GalleryItem, file: File, modifier: Modifier) = AsyncImage(
+    model = file,
+    contentDescription = item.prompt,
+    contentScale = ContentScale.Crop,
+    modifier = Modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).then(modifier),
+)
+
+@Composable
+private fun GalleryRow(item: GalleryItem, file: File, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).padding(vertical = 8.dp),
+) {
+    Thumbnail(item, file, Modifier.size(76.dp))
+    Spacer(Modifier.width(14.dp))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(item.prompt, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val loras = item.config.loras.size
+        for (line in listOf(
+            item.modelName,
+            "${item.width} × ${item.height} · ${item.config.steps} steps · guidance ${item.config.guidanceScale.short()}" +
+                if (loras > 0) " · $loras LoRA" else "",
+            "seed ${item.seed} · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.createdAt)),
+        )) {
+            Text(
+                line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
