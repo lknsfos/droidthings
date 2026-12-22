@@ -1,16 +1,22 @@
 package biz.qbsystems.droidthings
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.os.Looper
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -19,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.core.Catalog
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.LoraInfo
@@ -28,26 +35,36 @@ import biz.qbsystems.droidthings.core.ServerAddress
 import biz.qbsystems.droidthings.core.ServerInfo
 import biz.qbsystems.droidthings.core.Stage
 import biz.qbsystems.droidthings.ui.AppIcons
+import biz.qbsystems.droidthings.ui.Blur
+import biz.qbsystems.droidthings.ui.BlurButton
 import biz.qbsystems.droidthings.ui.CreateActions
 import biz.qbsystems.droidthings.ui.CreateScreen
 import biz.qbsystems.droidthings.ui.CreateState
 import biz.qbsystems.droidthings.ui.DroidThingsTheme
 import biz.qbsystems.droidthings.ui.GalleryScreen
 import biz.qbsystems.droidthings.ui.ImageScreen
+import biz.qbsystems.droidthings.ui.LocalBlur
 import biz.qbsystems.droidthings.ui.LoraSheet
+import biz.qbsystems.droidthings.ui.Picture
+import biz.qbsystems.droidthings.ui.PreviewPicture
 import biz.qbsystems.droidthings.ui.QueueScreen
 import biz.qbsystems.droidthings.ui.ServerScreen
 import biz.qbsystems.droidthings.ui.Tab
 import biz.qbsystems.droidthings.ui.TabBar
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.decode.BitmapFactoryDecoder
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlin.math.abs
 
 /** Renders each screen to build/screens and checks the main button. */
 @RunWith(RobolectricTestRunner::class)
@@ -167,12 +184,18 @@ class ScreensTest {
 
     @Test fun queue() {
         var retried = ""
+        var open by mutableStateOf(false)
         val jobs = listOf(
             QueueItem("1", draft.copy(count = 2), model.name, model.version),
             QueueItem("2", draft.copy(prompt = "A quiet harbour"), model.name, model.version),
             QueueItem("3", draft.copy(prompt = "A paper boat"), model.name, model.version, error = "Can't reach Draw Things."),
         )
-        show("queue", Tab.QUEUE) { QueueScreen(jobs, progress, {}, { id -> retried = id }, {}, {}, it) }
+        show("queue", Tab.QUEUE) { QueueScreen(jobs, progress, {}, { id -> retried = id }, {}, {}, open, { open = it }, it) }
+        val preview = "Preview of the image being made"
+        compose.onNodeWithContentDescription(preview).assertDoesNotExist()
+        compose.onNodeWithText("Preview").performClick()
+        compose.onNodeWithContentDescription(preview).assertExists()
+        shoot("queue-open")
         compose.onNodeWithText("Try again").performClick()
         assertEquals("3", retried)
     }
@@ -199,13 +222,62 @@ class ScreensTest {
 
     @Test fun gallery() {
         var opened = ""
+        var reused = ""
+        var started = ""
         val items = listOf(item.copy(prompt = "A quiet harbour"), item.copy(id = "b"), item.copy(id = "c", prompt = "A paper boat"))
-        show("gallery", Tab.GALLERY) { GalleryScreen(items, { File("x") }, false, {}, { opened = it.id }, it) }
+        show("gallery", Tab.GALLERY) { GalleryScreen(items, { File("x") }, false, {}, { opened = it.id }, it, { reused = it.id }, { started = it.id }) }
         compose.onNodeWithText("Open image").assertDoesNotExist()
         compose.onNodeWithText(draft.prompt).performClick()
         shoot("gallery-open")
         compose.onNodeWithText("Open image").performClick()
-        assertEquals("b", opened)
+        compose.onNodeWithText("Use these settings").performClick()
+        compose.onNodeWithText("Start from this image").performClick()
+        assertEquals(listOf("b", "b", "b"), listOf(opened, reused, started))
+    }
+
+    /** A photo with fine stripes, which have to be gone everywhere once images are blurred. */
+    @Test fun blur() {
+        val photo = File("build/stripes.png").absoluteFile
+        val pixels = IntArray(900 * 900) { if (it % 900 / 45 % 2 == 0) 0xffffffff.toInt() else 0xff000000.toInt() }
+        photo.outputStream().use { Bitmap.createBitmap(pixels, 900, 900, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // Robolectric lacks the decoder that Coil prefers.
+        SingletonImageLoader.setUnsafe { ImageLoader.Builder(it).components { add(BitmapFactoryDecoder.Factory()) }.build() }
+        var blurred by mutableStateOf(false)
+        val stripes = BitmapFactory.decodeFile(photo.path).asImageBitmap()
+        compose.setContent {
+            DroidThingsTheme(true) {
+                CompositionLocalProvider(LocalBlur provides Blur(blurred) { blurred = it }) {
+                    Column {
+                        BlurButton()
+                        Picture(photo, "File", ContentScale.Crop, Modifier.size(300.dp))
+                        PreviewPicture(stripes, "Preview", Modifier.size(300.dp))
+                    }
+                }
+            }
+        }
+        /** The largest step between neighbouring pixels. */
+        fun edge(name: String): Int {
+            val image = compose.onNodeWithContentDescription(name).captureToImage().asAndroidBitmap()
+            return (0 until image.width).map { Color.red(image.getPixel(it, image.height / 2)) }.zipWithNext { x, y -> abs(x - y) }.max()
+        }
+        fun waitFor(check: () -> Boolean) = compose.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); check() }
+        waitFor { edge("File") > 200 && edge("Preview") > 200 }
+        shoot("blur-off")
+        compose.onNodeWithContentDescription("Blur images").performClick()
+        // An empty picture has no steps at all.
+        waitFor { edge("File") in 1..20 && edge("Preview") in 1..20 }
+        shoot("blur-on")
+    }
+
+    @Test fun settingsAreKept() {
+        val kept = mutableMapOf<String, String?>()
+        val storage = object : TextStorage {
+            override fun read(key: String) = kept[key]
+            override fun write(key: String, value: String?) { kept[key] = value }
+        }
+        assertEquals(listOf(false, false), SettingsStore(storage).run { listOf(blurImages, queuePreview) })
+        SettingsStore(storage).run { blurImages = true; queuePreview = true }
+        assertEquals(listOf(true, true), SettingsStore(storage).run { listOf(blurImages, queuePreview) })
     }
 
     @Test fun image() = show("image", Tab.GALLERY) { ImageScreen(item, File("x"), ImageActions("Save to Photos", "Share", AppIcons.Share, "Share report"), {}, {}, {}, {}, {}, {}) }

@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import biz.qbsystems.droidthings.Connection
+import biz.qbsystems.droidthings.GalleryItem
 import biz.qbsystems.droidthings.ImagePicker
 import biz.qbsystems.droidthings.MainViewModel
 import biz.qbsystems.droidthings.core.Catalog
@@ -60,6 +62,8 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
     val info by viewModel.server.info.collectAsStateWithLifecycle()
     val tab by viewModel.tab.collectAsStateWithLifecycle()
     val asGrid by viewModel.galleryAsGrid.collectAsStateWithLifecycle()
+    val blur by viewModel.blurImages.collectAsStateWithLifecycle()
+    val queuePreview by viewModel.queuePreview.collectAsStateWithLifecycle()
     val crash by viewModel.crash.collectAsStateWithLifecycle()
     val items by viewModel.gallery.items.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -70,6 +74,18 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
     val pickers = platform.imagePickers(viewModel::startFrom)
     val snackbar = remember { SnackbarHostState() }
 
+    fun reuse(item: GalleryItem) {
+        viewModel.reuse(item)
+        openId = null
+        viewModel.openTab(Tab.CREATE)
+    }
+
+    fun startFrom(item: GalleryItem) {
+        viewModel.startFrom(item)
+        openId = null
+        viewModel.openTab(Tab.CREATE)
+    }
+
     LaunchedEffect(message) {
         message?.let {
             snackbar.showSnackbar(it)
@@ -78,7 +94,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
     }
     platform.BackHandler(enabled = open == null && !choosing && tab != Tab.CREATE && address != null) { viewModel.openTab(Tab.CREATE) }
 
-    Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalBlur provides Blur(blur, viewModel::blurImages)) { Box(Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = { if (!wide) TabBar(tab, queue.size, viewModel::openTab) },
         ) { padding ->
@@ -112,10 +128,11 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                     )
                     Tab.QUEUE -> QueueScreen(
                         queue, running, viewModel.generator::remove, viewModel.generator::retry,
-                        viewModel.generator::resume, viewModel.generator::clear, form,
+                        viewModel.generator::resume, viewModel.generator::clear, queuePreview, viewModel::showQueuePreview, form,
                     )
                     Tab.GALLERY -> GalleryScreen(
                         items, viewModel.gallery::file, asGrid, viewModel::showGalleryAsGrid, { openId = it.id }, full,
+                        onReuse = ::reuse, onStart = ::startFrom,
                     )
                     Tab.SERVER -> ServerScreen(address, connection, viewModel::connect, form, platform::discoverServers) {
                         crash?.let { CrashCard(platform.actions.shareReport, { viewModel.shareReport(it) }, viewModel::dismissCrash) }
@@ -146,16 +163,8 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                 onClose = { openId = null },
                 onSave = { viewModel.save(open) },
                 onShare = { viewModel.share(open) },
-                onReuse = {
-                    viewModel.reuse(open)
-                    openId = null
-                    viewModel.openTab(Tab.CREATE)
-                },
-                onStart = {
-                    viewModel.startFrom(open)
-                    openId = null
-                    viewModel.openTab(Tab.CREATE)
-                },
+                onReuse = { reuse(open) },
+                onStart = { startFrom(open) },
                 onDelete = {
                     openId = null
                     viewModel.delete(open)
@@ -163,7 +172,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-    }
+    } }
 }
 
 @Composable

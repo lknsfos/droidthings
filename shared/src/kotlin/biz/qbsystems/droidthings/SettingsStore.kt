@@ -57,6 +57,15 @@ class SettingsStore(private val storage: TextStorage) {
         get() = read("galleryAsGrid") ?: false
         set(value) = write("galleryAsGrid", value)
 
+    var blurImages: Boolean
+        get() = read("blurImages") ?: false
+        set(value) = write("blurImages", value)
+
+    /** Whether the Queue shows the image that is being made. */
+    var queuePreview: Boolean
+        get() = read("queuePreview") ?: false
+        set(value) = write("queuePreview", value)
+
     /** The settings last used with each model. */
     fun modelConfig(file: String): GenerationConfig? = read("model:$file")
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.GalleryItem
 import biz.qbsystems.droidthings.ImageActions
 import biz.qbsystems.droidthings.core.Sampler
-import coil3.compose.AsyncImage
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -68,6 +68,7 @@ import kotlin.math.exp
 fun GalleryScreen(
     items: List<GalleryItem>, file: (GalleryItem) -> File, asGrid: Boolean, onAsGrid: (Boolean) -> Unit,
     onOpen: (GalleryItem) -> Unit, modifier: Modifier = Modifier,
+    onReuse: (GalleryItem) -> Unit = {}, onStart: (GalleryItem) -> Unit = {},
     /** Set when an image is being chosen for the Create screen. */
     onCancel: (() -> Unit)? = null,
 ) {
@@ -75,6 +76,7 @@ fun GalleryScreen(
         Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onCancel != null) IconButton(onCancel) { Icon(AppIcons.Back, "Back") }
             Text(if (onCancel == null) "Gallery" else "Choose an image", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            BlurButton()
             ViewButton(AppIcons.List, "Show as list", !asGrid) { onAsGrid(false) }
             ViewButton(AppIcons.Grid, "Show as thumbnails", asGrid) { onAsGrid(true) }
         }
@@ -96,11 +98,13 @@ fun GalleryScreen(
                 var expanded by rememberSaveable { mutableStateOf<String?>(null) }
                 LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                     items(items, key = { it.id }) { item ->
-                        GalleryRow(
-                            item, file(item), item.id == expanded, if (onCancel == null) "Open image" else "Use this image",
-                            onToggle = { expanded = if (expanded == item.id) null else item.id },
-                            onOpen = { onOpen(item) },
-                        )
+                        GalleryRow(item, file(item), item.id == expanded, { expanded = if (expanded == item.id) null else item.id }) {
+                            if (onCancel == null) {
+                                RowAction("Open image") { onOpen(item) }
+                                RowAction("Use these settings") { onReuse(item) }
+                                RowAction("Start from this image") { onStart(item) }
+                            } else RowAction("Use this image") { onOpen(item) }
+                        }
                     }
                 }
             }
@@ -117,17 +121,15 @@ private fun ViewButton(icon: ImageVector, label: String, selected: Boolean, onCl
 }
 
 @Composable
-private fun Thumbnail(item: GalleryItem, file: File, modifier: Modifier) = AsyncImage(
-    model = file,
-    contentDescription = item.prompt,
-    contentScale = ContentScale.Crop,
-    modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceContainer).then(modifier),
+private fun Thumbnail(item: GalleryItem, file: File, modifier: Modifier) = Picture(
+    file, item.prompt, ContentScale.Crop,
+    Modifier.clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceContainer).then(modifier),
 )
 
 /** One plain line. The icon stays too small to make out, and the details open on a tap. */
 @Composable
 private fun GalleryRow(
-    item: GalleryItem, file: File, expanded: Boolean, action: String, onToggle: () -> Unit, onOpen: () -> Unit,
+    item: GalleryItem, file: File, expanded: Boolean, onToggle: () -> Unit, actions: @Composable () -> Unit,
 ) = Column(
     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onToggle),
 ) {
@@ -140,7 +142,7 @@ private fun GalleryRow(
         )
     }
     if (expanded) {
-        Column(Modifier.padding(start = 36.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.padding(start = 36.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val config = item.config
             for (line in listOfNotNull(
                 item.negativePrompt.takeIf { it.isNotBlank() }?.let { "Negative: $it" },
@@ -153,10 +155,14 @@ private fun GalleryRow(
             )) {
                 Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onOpen, contentPadding = PaddingValues(0.dp)) { Text(action) }
         }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) { actions() }
     }
 }
+
+@Composable
+private fun RowAction(label: String, onClick: () -> Unit) =
+    TextButton(onClick, contentPadding = PaddingValues(0.dp)) { Text(label) }
 
 private fun GalleryItem.sourceLine() =
     if (source == null) null else "From an image" + strength?.let { " · change ${it.percent()}" }.orEmpty()
@@ -178,6 +184,7 @@ fun ImageScreen(
         Row(Modifier.fillMaxWidth().padding(4.dp)) {
             IconButton(onClose) { Icon(AppIcons.Back, "Back") }
             Spacer(Modifier.weight(1f))
+            BlurButton()
             IconButton(onSave) { Icon(AppIcons.Save, actions.save) }
             IconButton(onShare) { Icon(actions.shareIcon, actions.share) }
             IconButton({ confirmDelete = true }) { Icon(AppIcons.Delete, "Delete") }
@@ -196,11 +203,9 @@ fun ImageScreen(
             },
             contentAlignment = Alignment.Center,
         ) {
-            AsyncImage(
-                model = file,
-                contentDescription = item.prompt,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().graphicsLayer {
+            Picture(
+                file, item.prompt, ContentScale.Fit,
+                Modifier.fillMaxSize().graphicsLayer {
                     scaleX = zoom
                     scaleY = zoom
                     translationX = pan.x

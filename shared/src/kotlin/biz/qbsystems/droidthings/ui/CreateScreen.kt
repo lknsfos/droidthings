@@ -56,7 +56,6 @@ import biz.qbsystems.droidthings.SourceImage
 import biz.qbsystems.droidthings.core.Catalog
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ModelInfo
-import coil3.compose.AsyncImage
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -250,10 +249,11 @@ private fun SourceSection(state: CreateState, actions: CreateActions) = Column(v
         AlertDialog(
             onDismissRequest = { show = false },
             confirmButton = { TextButton({ show = false }) { Text("Close") } },
+            dismissButton = { BlurButton() },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AsyncImage(
-                        actions.sourceFile(source), "Source image", contentScale = ContentScale.Crop,
+                    Picture(
+                        actions.sourceFile(source), "Source image", ContentScale.Crop,
                         modifier = Modifier.weight(1f, fill = false).aspectRatio(config.width.toFloat() / config.height)
                             .clip(MaterialTheme.shapes.small),
                     )

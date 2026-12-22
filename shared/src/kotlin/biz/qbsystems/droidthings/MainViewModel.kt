@@ -38,6 +38,12 @@ class MainViewModel(private val app: Services) : ViewModel() {
     private val gridState = MutableStateFlow(app.settings.galleryAsGrid)
     val galleryAsGrid = gridState.asStateFlow()
 
+    private val blurState = MutableStateFlow(app.settings.blurImages)
+    val blurImages = blurState.asStateFlow()
+
+    private val queuePreviewState = MutableStateFlow(app.settings.queuePreview)
+    val queuePreview = queuePreviewState.asStateFlow()
+
     private val crashState = MutableStateFlow(app.crashes.read())
     val crash = crashState.asStateFlow()
 
@@ -66,6 +72,16 @@ class MainViewModel(private val app: Services) : ViewModel() {
     fun showGalleryAsGrid(grid: Boolean) {
         gridState.value = grid
         app.settings.galleryAsGrid = grid
+    }
+
+    fun blurImages(blur: Boolean) {
+        blurState.value = blur
+        app.settings.blurImages = blur
+    }
+
+    fun showQueuePreview(show: Boolean) {
+        queuePreviewState.value = show
+        app.settings.queuePreview = show
     }
 
     fun dismissCrash() {
