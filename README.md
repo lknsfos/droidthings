@@ -1,3 +1,5 @@
+<img src="desktop/src/main/resources/icon.png" alt="DroidThings logo" width="128">
+
 # DroidThings
 
 A remote for [Draw Things](https://drawthings.ai), for Android, Linux and Windows. The Mac makes the
