@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,8 +85,17 @@ fun GalleryScreen(
                     Thumbnail(item, file(item), Modifier.aspectRatio(1f).clickable { onOpen(item) })
                 }
             }
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(items, key = { it.id }) { item -> GalleryRow(item, file(item)) { onOpen(item) } }
+            else -> {
+                var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+                LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                    items(items, key = { it.id }) { item ->
+                        GalleryRow(
+                            item, file(item), item.id == expanded,
+                            onToggle = { expanded = if (expanded == item.id) null else item.id },
+                            onOpen = { onOpen(item) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -104,28 +114,36 @@ private fun Thumbnail(item: GalleryItem, file: File, modifier: Modifier) = Async
     model = file,
     contentDescription = item.prompt,
     contentScale = ContentScale.Crop,
-    modifier = Modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).then(modifier),
+    modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceContainer).then(modifier),
 )
 
+/** One plain line. The icon stays too small to make out, and the details open on a tap. */
 @Composable
-private fun GalleryRow(item: GalleryItem, file: File, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).padding(vertical = 8.dp),
+private fun GalleryRow(item: GalleryItem, file: File, expanded: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) = Column(
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onToggle),
 ) {
-    Thumbnail(item, file, Modifier.size(76.dp))
-    Spacer(Modifier.width(14.dp))
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(item.prompt, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val loras = item.config.loras.size
-        for (line in listOf(
-            item.modelName,
-            "${item.width} × ${item.height} · ${item.config.steps} steps · guidance ${item.config.guidanceScale.short()}" +
-                if (loras > 0) " · $loras LoRA" else "",
-            "seed ${item.seed} · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.createdAt)),
-        )) {
-            Text(
-                line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+    Row(Modifier.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Thumbnail(item, file, Modifier.size(24.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            item.prompt, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            maxLines = if (expanded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (expanded) {
+        Column(Modifier.padding(start = 36.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val config = item.config
+            for (line in listOfNotNull(
+                item.negativePrompt.takeIf { it.isNotBlank() }?.let { "Negative: $it" },
+                item.modelName,
+                config.loras.takeIf { it.isNotEmpty() }?.joinToString(prefix = "LoRA: ") { "${it.file} (${it.weight.short()})" },
+                "${item.width} × ${item.height} · ${config.steps} steps · guidance ${config.guidanceScale.short()}",
+                "${Sampler.of(config.sampler).label} · seed ${item.seed}",
+                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.createdAt)),
+            )) {
+                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onOpen, contentPadding = PaddingValues(0.dp)) { Text("Open image") }
         }
     }
 }

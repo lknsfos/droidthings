@@ -141,8 +141,15 @@ class ScreensTest {
         ServerScreen(ServerAddress("192.168.1.20"), connected, {}, it)
     }
 
-    @Test fun gallery() = show("gallery", Tab.GALLERY) { 
-        GalleryScreen(listOf(item, item.copy(id = "b", prompt = "A paper boat")), { File("x") }, false, {}, {}, it)
+    @Test fun gallery() {
+        var opened = ""
+        val items = listOf(item.copy(prompt = "A quiet harbour"), item.copy(id = "b"), item.copy(id = "c", prompt = "A paper boat"))
+        show("gallery", Tab.GALLERY) { GalleryScreen(items, { File("x") }, false, {}, { opened = it.id }, it) }
+        compose.onNodeWithText("Open image").assertDoesNotExist()
+        compose.onNodeWithText(draft.prompt).performClick()
+        shoot("gallery-open")
+        compose.onNodeWithText("Open image").performClick()
+        assertEquals("b", opened)
     }
 
     @Test fun image() = show("image", Tab.GALLERY) { ImageScreen(item, File("x"), {}, {}, {}, {}, {}) }
