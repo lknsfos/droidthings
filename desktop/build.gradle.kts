@@ -32,11 +32,16 @@ dependencies {
     runtimeOnly("org.slf4j:slf4j-nop:2.0.20")
 
     testImplementation(kotlin("test"))
+    testImplementation("org.jetbrains.compose.ui:ui-test:$composeVersion")
+    testImplementation("io.grpc:grpc-okhttp:1.86.0")
+    testImplementation("io.grpc:grpc-protobuf-lite:1.86.0")
+    testImplementation("io.grpc:grpc-stub:1.86.0")
+    testImplementation("com.google.protobuf:protobuf-javalite:4.37.1")
 }
 
 tasks.test {
     useJUnitPlatform()
-    testLogging { events("passed", "failed", "skipped") }
+    testLogging { events("passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
 // Each system needs its own drawing library. All jars for one system end up in build/libs-<system>,

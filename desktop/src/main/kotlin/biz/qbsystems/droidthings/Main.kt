@@ -3,19 +3,16 @@ package biz.qbsystems.droidthings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -30,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import java.awt.Dimension
+import java.awt.event.KeyEvent
 import java.io.File
 import java.nio.channels.FileLock
 import javax.imageio.ImageIO
@@ -41,6 +39,7 @@ private const val WINDOW = "window"
 private var lock: FileLock? = null
 
 fun main() {
+    val wayland = startWayland()
     val folder = dataFolder(System.getProperty("os.name"), System::getenv, System.getProperty("user.home"))
     createPrivate(folder)
     lock = lock(folder)
@@ -85,10 +84,10 @@ fun main() {
             exitApplication()
         }
 
-        fun onKey(event: KeyEvent): Boolean = when {
-            event.type != KeyEventType.KeyDown -> false
-            event.key == Key.Escape -> platform.back()
-            event.isCtrlPressed && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+        fun onKey(event: KeyEvent?): Boolean = when {
+            event?.id != KeyEvent.KEY_PRESSED -> false
+            event.keyCode == KeyEvent.VK_ESCAPE -> platform.back()
+            event.isControlDown && event.keyCode == KeyEvent.VK_ENTER -> {
                 val ready = viewModel.tab.value == Tab.CREATE && viewModel.server.address.value != null && viewModel.draft.value.isReady
                 if (ready) viewModel.generate()
                 ready
@@ -96,16 +95,16 @@ fun main() {
             else -> false
         }
 
-        Window(
-            onCloseRequest = { if (viewModel.generator.running.value != null) confirmQuit = true else quit() },
-            state = state, title = "DroidThings", icon = icon, onPreviewKeyEvent = { it.isCtrlPressed && onKey(it) }, onKeyEvent = ::onKey,
-        ) {
-            platform.window = window
+        fun close() {
+            if (viewModel.generator.running.value != null) confirmQuit = true else quit()
+        }
+
+        @Composable
+        fun Content() {
             LaunchedEffect(Unit) {
                 delay(1000)
                 opened = state.size
             }
-            window.minimumSize = Dimension(420, 560)
             MainScreen(viewModel, wide = state.size.width >= 700.dp || state.placement != WindowPlacement.Floating) { viewModel.generate() }
             if (confirmQuit) DroidThingsTheme {
                 AlertDialog(
@@ -116,6 +115,20 @@ fun main() {
                     dismissButton = { TextButton({ confirmQuit = false }) { Text("Keep working") } },
                 )
             }
+        }
+
+        val minimum = Dimension(420, 560)
+        if (wayland) WaylandWindow(
+            ::close, state, "DroidThings", minimum, onPreviewKeyEvent = { it.isControlDown && onKey(it) }, onKeyEvent = ::onKey,
+            onOpen = { platform.window = it },
+        ) { Content() }
+        else Window(
+            onCloseRequest = ::close, state = state, title = "DroidThings", icon = icon,
+            onPreviewKeyEvent = { it.isCtrlPressed && onKey(it.awtEventOrNull) }, onKeyEvent = { onKey(it.awtEventOrNull) },
+        ) {
+            platform.window = window
+            window.minimumSize = minimum
+            Content()
         }
     }
 }

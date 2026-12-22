@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -61,14 +62,39 @@ class ServerRepository(
         if (connectionState.value !is Connection.Connected) connectionState.value = Connection.Connecting
         connecting = scope.launch {
             loadRecommended()
-            connectionState.value = try {
-                client(target).use { it.connect() }.let { infoState.value = it; Connection.Connected(it) }
-            } catch (e: DrawThingsException) {
-                Connection.Failed(e.userMessage())
-            } catch (e: IllegalArgumentException) {
-                Connection.Failed("That address doesn't look right. Use an IP address or a name such as my-mac.local.")
-            }
+            connectionState.value = ask(target)
         }
+    }
+
+    /**
+     * Asks again and again, because Draw Things does not tell when a model or a LoRA was added. Runs until it
+     * is cancelled. While the Mac is [busy] it may answer late, which would look like a lost connection.
+     */
+    suspend fun watch(busy: () -> Boolean) {
+        while (true) {
+            delay(WATCH_MILLIS)
+            check(busy)
+        }
+    }
+
+    /** Looks for new models once, without showing that it does. */
+    suspend fun check(busy: () -> Boolean) {
+        val target = addressState.value ?: return
+        if (connecting?.isActive == true) return
+        val result = ask(target)
+        // Someone may have connected to another Mac, or pressed Connect, in the meantime.
+        if (target != addressState.value || connecting?.isActive == true) return
+        if (result is Connection.Connected || !busy()) connectionState.value = result
+    }
+
+    private suspend fun ask(target: ServerAddress): Connection = try {
+        val info = client(target).use { it.connect() }
+        if (target == addressState.value) infoState.value = info
+        Connection.Connected(info)
+    } catch (e: DrawThingsException) {
+        Connection.Failed(e.userMessage())
+    } catch (e: IllegalArgumentException) {
+        Connection.Failed("That address doesn't look right. Use an IP address or a name such as my-mac.local.")
     }
 
     fun client(address: ServerAddress) = DrawThingsClient(address, platform.deviceName, platform.deviceType)
@@ -110,6 +136,10 @@ class ServerRepository(
         } finally {
             http.disconnect()
         }
+    }
+
+    private companion object {
+        const val WATCH_MILLIS = 10_000L
     }
 }
 

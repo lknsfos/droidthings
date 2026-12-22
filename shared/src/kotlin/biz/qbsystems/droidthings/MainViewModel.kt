@@ -152,6 +152,14 @@ class MainViewModel(private val app: Services) : ViewModel() {
 
     fun connect(address: ServerAddress) = server.connect(address)
 
+    /** Keeps the lists of models and LoRAs up to date. Runs until it is cancelled. */
+    suspend fun watchServer() = server.watch { generator.running.value != null }
+
+    /** Someone is about to choose, so the lists should be up to date now. */
+    fun checkServer() {
+        viewModelScope.launch { server.check { generator.running.value != null } }
+    }
+
     fun save(item: GalleryItem) {
         viewModelScope.launch {
             messageState.value = try {

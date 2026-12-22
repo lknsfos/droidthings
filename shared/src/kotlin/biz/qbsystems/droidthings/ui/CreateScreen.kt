@@ -83,6 +83,8 @@ class CreateActions(
     val selectModel: (ModelInfo) -> Unit = {},
     val resetModel: (ModelInfo) -> Unit = {},
     val typeModel: (String) -> Unit = {},
+    /** A list of models or LoRAs is about to open. */
+    val browse: () -> Unit = {},
     val generate: () -> Unit = {},
     val imagePickers: List<ImagePicker> = emptyList(),
     val sourceFile: (SourceImage) -> File = { File(it.file) },
@@ -112,7 +114,10 @@ fun CreateScreen(state: CreateState, actions: CreateActions, modifier: Modifier 
                 modifier = Modifier.fillMaxWidth(),
             )
             SourceSection(state, actions)
-            ModelRow(state, actions) { pickModel = true }
+            ModelRow(state, actions) {
+                actions.browse()
+                pickModel = true
+            }
             ShapeRow(state.draft.config, actions.editConfig)
             Row(
                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)

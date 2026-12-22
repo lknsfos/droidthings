@@ -18,12 +18,13 @@ not prove which computer you are talking to.
 
 ## Build
 
-Needs JDK 17 or newer and the Android SDK.
+Needs JDK 17 or newer and the Android SDK. The Android tests need a JDK that Robolectric knows, such as 21.
 
     ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug
     ./gradlew :core:test :app:testDebugUnitTest :desktop:test
     ./gradlew :desktop:run              # the desktop app, on Linux
     tools/package_desktop.sh            # .deb, .tar.gz, Windows setup and zip, all made on Linux
+    tools/package_on_mac.sh             # the same packages on a Mac, in Docker
 
 A release build is signed when `keystore.properties` exists in this folder (`storeFile`,
 `storePassword`, `keyAlias`, `keyPassword`). Keep using the same keystore, or Android will refuse
@@ -42,11 +43,19 @@ to install updates over the old version.
 
 The version of all apps is `appVersion` in `gradle.properties`. Android also needs a higher `versionCode`.
 On the desktop, settings and images are in `~/.local/share/droidthings` or `%APPDATA%\DroidThings`.
+On Linux the packages bring JetBrains' Java, with which the app draws to Wayland by itself. Through X11 it
+would look blurry on a scaled screen. `DROIDTHINGS_X11=1` goes back to X11, should Wayland give trouble.
 Under Wine 9 the Windows app needs a patched `java.net.NetworkInterface`, because Wine lacks a system
 call that Java uses there.
 
-`core/src/main/proto/imageService.proto`, `draw_things_root_ca.crt` and the test certificate come from
-[draw-things-community](https://github.com/drawthingsai/draw-things-community). When its `config.fbs`
+`core/src/main/proto/imageService.proto`, `draw_things_root_ca.crt` and the test certificate and key come from
+[draw-things-community](https://github.com/drawthingsai/draw-things-community), under GPL-3.0. The only change
+is in the `.proto` file: two `java_` options. When its `config.fbs`
 gains fields, add them to the table in `GenerationConfig.kt`. Recommended settings are downloaded
 from `models.drawthings.ai/configs.json`, as the Draw Things app does. `shared/src/resources/configs.json`
 is a copy for the first start without internet.
+
+## License
+
+DroidThings is free software under the [GNU General Public License, version 3](LICENSE), as is Draw Things
+Community, whose files listed above are part of it. It comes without any warranty.

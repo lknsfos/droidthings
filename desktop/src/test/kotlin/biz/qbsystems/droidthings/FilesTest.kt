@@ -59,4 +59,12 @@ class FilesTest {
         DesktopPlatform().writePng(PixelImage(2, 2, pixels), file)
         assertEquals(pixels.toList(), ImageIO.read(file).getRGB(0, 0, 2, 2, null, 0, 2).toList())
     }
+
+    @Test fun `Wayland is used where it runs`() {
+        fun wants(os: String, vararg set: Pair<String, String>) = wantsWayland(os, mapOf(*set)::get)
+        assertEquals(true, wants("Linux", "WAYLAND_DISPLAY" to "wayland-0", "DISPLAY" to ":0"))
+        assertEquals(false, wants("Linux", "DISPLAY" to ":0"))
+        assertEquals(false, wants("Linux", "WAYLAND_DISPLAY" to "wayland-0", FORCE_X11 to "1"))
+        assertEquals(false, wants("Windows 11", "WAYLAND_DISPLAY" to "wayland-0"))
+    }
 }

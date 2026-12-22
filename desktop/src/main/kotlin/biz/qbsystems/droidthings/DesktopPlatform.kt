@@ -1,16 +1,28 @@
 package biz.qbsystems.droidthings
 
+import androidx.compose.foundation.LocalScrollbarStyle
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.core.ClientDevice
 import biz.qbsystems.droidthings.core.PixelImage
 import biz.qbsystems.droidthings.ui.AppIcons
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Color
@@ -32,7 +44,9 @@ import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import javax.imageio.ImageIO
-import kotlin.math.roundToInt
+import javax.swing.JFileChooser
+import javax.swing.JOptionPane
+import javax.swing.filechooser.FileNameExtensionFilter
 
 class DesktopPlatform : Platform {
     override val deviceName: String by lazy {
@@ -40,12 +54,16 @@ class DesktopPlatform : Platform {
     }
     override val deviceType = ClientDevice.COMPUTER
     override val device = "computer"
+    override val picking: Picking = MousePicking
     override val actions = ImageActions("Save as", "Copy", AppIcons.Copy, "Copy report")
 
     /** The parent of file dialogs. */
     var window: Frame? = null
 
     private var lastFolder: String? = null
+
+    /** On Wayland the usual file dialog comes from GTK. Without it, it would stay empty. */
+    private val needsPlainDialogs by lazy { onWayland && !hasGtk() }
     private val backActions = mutableListOf<() -> Unit>()
 
     override fun imageBitmap(image: PixelImage): ImageBitmap = picture(image).toComposeImageBitmap()
@@ -103,27 +121,43 @@ class DesktopPlatform : Platform {
     }
 
     private fun chooseFile(): PickedImage? {
-        val dialog = FileDialog(window, "Choose an image", FileDialog.LOAD).apply {
-            directory = lastFolder
+        val chosen = ask("Choose an image", FileDialog.LOAD) {
             // Linux uses the filter and Windows the pattern.
             setFilenameFilter { _, name -> name.substringAfterLast('.').lowercase() in IMAGE_TYPES }
             if (System.getProperty("os.name").startsWith("Windows")) file = IMAGE_TYPES.joinToString(";") { "*.$it" }
-            isVisible = true
-        }
+        } ?: return null
+        return PickedImage("From a file") { chosen.readBytes() }
+    }
+
+    private fun ask(title: String, mode: Int, prepare: FileDialog.() -> Unit): File? {
+        val dialog = FileDialog(window, title, mode)
+        dialog.directory = lastFolder
+        dialog.prepare()
+        if (needsPlainDialogs) return askPlainly(title, mode, dialog.file)
+        dialog.isVisible = true
         val name = dialog.file ?: return null
         lastFolder = dialog.directory
-        return PickedImage("From a file") { File(dialog.directory, name).readBytes() }
+        return File(dialog.directory, name)
+    }
+
+    private fun askPlainly(title: String, mode: Int, name: String?): File? {
+        val chooser = JFileChooser(lastFolder)
+        chooser.dialogTitle = title
+        if (mode == FileDialog.LOAD) chooser.fileFilter = FileNameExtensionFilter("Images", *IMAGE_TYPES.toTypedArray())
+        else name?.let { chooser.selectedFile = File(chooser.currentDirectory, it) }
+        val answer = if (mode == FileDialog.LOAD) chooser.showOpenDialog(window) else chooser.showSaveDialog(window)
+        if (answer != JFileChooser.APPROVE_OPTION) return null
+        val file = chooser.selectedFile
+        if (mode == FileDialog.SAVE && file.exists()) {
+            val replace = JOptionPane.showConfirmDialog(window, "Replace ${file.name}?", title, JOptionPane.YES_NO_OPTION)
+            if (replace != JOptionPane.YES_OPTION) return null
+        }
+        lastFolder = file.parent
+        return file
     }
 
     override suspend fun save(file: File): String? {
-        val dialog = FileDialog(window, "Save the image", FileDialog.SAVE).apply {
-            directory = lastFolder
-            this.file = file.name
-            isVisible = true
-        }
-        val name = dialog.file ?: return null
-        lastFolder = dialog.directory
-        val target = saveTarget(File(dialog.directory, name))
+        val target = saveTarget(ask("Save the image", FileDialog.SAVE) { this.file = file.name } ?: return null)
         withContext(Dispatchers.IO) { file.copyTo(target, overwrite = true) }
         return "Saved to ${target.path}"
     }
@@ -181,6 +215,19 @@ class DesktopPlatform : Platform {
         val action = backActions.lastOrNull() ?: return false
         action()
         return true
+    }
+}
+
+internal object MousePicking : Picking(byMouse = true) {
+    @Composable
+    override fun Scrollbar(list: LazyListState, modifier: Modifier) = Box(modifier, Alignment.CenterEnd) {
+        val color = MaterialTheme.colorScheme.onSurfaceVariant
+        VerticalScrollbar(
+            rememberScrollbarAdapter(list), Modifier.fillMaxHeight().padding(horizontal = 4.dp),
+            style = LocalScrollbarStyle.current.copy(
+                thickness = 8.dp, unhoverColor = color.copy(alpha = 0.5f), hoverColor = color,
+            ),
+        )
     }
 }
 

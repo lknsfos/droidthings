@@ -36,7 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import biz.qbsystems.droidthings.Connection
 import biz.qbsystems.droidthings.GalleryItem
 import biz.qbsystems.droidthings.ImagePicker
@@ -92,9 +95,13 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
             viewModel.messageShown()
         }
     }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.watchServer() } }
     platform.BackHandler(enabled = open == null && !choosing && tab != Tab.CREATE && address != null) { viewModel.openTab(Tab.CREATE) }
 
-    CompositionLocalProvider(LocalBlur provides Blur(blur, viewModel::blurImages)) { Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(
+        LocalBlur provides Blur(blur, viewModel::blurImages), LocalPicking provides platform.picking,
+    ) { Box(Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = { if (!wide) TabBar(tab, queue.size, viewModel::openTab) },
         ) { padding ->
@@ -118,6 +125,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             selectModel = viewModel::selectModel,
                             resetModel = viewModel::resetModel,
                             typeModel = viewModel::typeModel,
+                            browse = viewModel::checkServer,
                             generate = onGenerate,
                             imagePickers = pickers + ImagePicker("From the DroidThings gallery", AppIcons.Grid) { choosing = true },
                             sourceFile = viewModel.sources::file,

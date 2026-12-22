@@ -43,6 +43,7 @@ class AndroidPlatform(private val context: Context) : Platform {
     override val deviceName: String = Build.MODEL ?: "Android"
     override val deviceType = ClientDevice.PHONE
     override val device = "phone"
+    override val picking = Picking()
     override val actions = ImageActions("Save to Photos", "Share", AppIcons.Share, "Share report")
 
     override fun imageBitmap(image: PixelImage): ImageBitmap = bitmap(image).asImageBitmap()

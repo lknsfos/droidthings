@@ -1,6 +1,8 @@
 package biz.qbsystems.droidthings
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.IntSize
@@ -20,6 +22,7 @@ interface Platform {
     /** "phone" or "computer", for messages. */
     val device: String
     val actions: ImageActions
+    val picking: Picking
 
     fun imageBitmap(image: PixelImage): ImageBitmap
     fun writePng(image: PixelImage, file: File)
@@ -51,6 +54,16 @@ interface Platform {
 
     @Composable
     fun BackHandler(enabled: Boolean, onBack: () -> Unit)
+}
+
+/** How the lists of models and LoRAs are handled. Phones need nothing extra. */
+open class Picking(
+    /** Opens lists at their full height, because a half open sheet takes the mouse wheel for itself. */
+    val byMouse: Boolean = false,
+) {
+    /** Shows that a list goes on, and moves it. */
+    @Composable
+    open fun Scrollbar(list: LazyListState, modifier: Modifier) = Unit
 }
 
 /** The labels of the two platform buttons above an image. */

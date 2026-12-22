@@ -2,17 +2,21 @@ package biz.qbsystems.droidthings.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,12 +29,14 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import biz.qbsystems.droidthings.Picking
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.LoraInfo
 import biz.qbsystems.droidthings.core.LoraSetting
@@ -46,6 +53,8 @@ import biz.qbsystems.droidthings.core.Sampler
 import biz.qbsystems.droidthings.core.architectureName
 import java.util.Locale
 import kotlin.math.roundToInt
+
+val LocalPicking = staticCompositionLocalOf { Picking() }
 
 internal fun Float.short(): String = String.format(Locale.US, "%.2f", this).trimEnd('0').trimEnd('.')
 
@@ -83,7 +92,10 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
                 onRemove = { actions.editConfig { c -> c.copy(loras = c.loras.filterNot { it.file == lora.file }) } },
             )
         }
-        if (state.catalog.loras.size > config.loras.size) TextButton({ pickLora = true }) { Text("Add LoRA") }
+        if (state.catalog.loras.size > config.loras.size) TextButton({
+            actions.browse()
+            pickLora = true
+        }) { Text("Add LoRA") }
 
         OutlinedTextField(
             value = state.draft.seed?.toString().orEmpty(),
@@ -250,7 +262,12 @@ private fun PickerRow(name: String, detail: String, selected: Boolean, onClick: 
 private fun PickerSheet(
     title: String, search: String, onSearch: (String) -> Unit, searchable: Boolean, onDismiss: () -> Unit,
     content: LazyListScope.() -> Unit,
-) = ModalBottomSheet(onDismiss) {
+) = LocalPicking.current.let { picking -> ModalBottomSheet(
+    onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = picking.byMouse),
+    sheetGesturesEnabled = !picking.byMouse,
+    dragHandle = { if (picking.byMouse) Spacer(Modifier.height(24.dp)) else BottomSheetDefaults.DragHandle() },
+) {
     Text(title, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
     if (searchable) {
         OutlinedTextField(
@@ -258,5 +275,9 @@ private fun PickerSheet(
             placeholder = { Text("Search") }, singleLine = true, shape = MaterialTheme.shapes.medium,
         )
     }
-    LazyColumn(content = content)
-}
+    val list = rememberLazyListState()
+    Box {
+        LazyColumn(Modifier.fillMaxWidth(), list, content = content)
+        picking.Scrollbar(list, Modifier.matchParentSize())
+    }
+} }

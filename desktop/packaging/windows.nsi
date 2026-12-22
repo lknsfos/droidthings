@@ -19,6 +19,7 @@ UninstPage instfiles
   retry:
   ClearErrors
   Delete "$INSTDIR\DroidThings.exe"
+  Delete "$INSTDIR\LICENSE.txt"
   IfErrors 0 closed
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close DroidThings and try again." /SD IDCANCEL IDRETRY retry
     Abort
