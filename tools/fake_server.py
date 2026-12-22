@@ -5,7 +5,7 @@
 
 From the Android emulator, connect to 10.0.2.2.
 """
-import argparse, json, struct, sys, tempfile, time
+import argparse, hashlib, json, struct, sys, tempfile, time
 from concurrent import futures
 from pathlib import Path
 
@@ -25,6 +25,8 @@ import imageService_pb2_grpc as rpc  # noqa: E402
 MODELS = [
     {"name": "Z Image Turbo 1.0 (6-bit)", "file": "z_image_turbo_1.0_q6p.ckpt", "version": "z_image", "default_scale": 16},
     {"name": "SDXL Base (v1.0)", "file": "sd_xl_base_1.0_f16.ckpt", "version": "sdxl_base_v0.9", "default_scale": 16},
+    {"name": "Qwen Image Edit 2511 (6-bit)", "file": "qwen_image_edit_2511_q6p.ckpt", "version": "qwen_image", "default_scale": 16,
+     "modifier": "qwenimage_edit_2511"},
 ]
 LORAS = [{"name": "Ink Wash", "file": "ink_wash_lora_f16.ckpt", "version": "z_image", "prefix": ""}]
 
@@ -35,6 +37,16 @@ def read(config, slot, kind, default=0):
     vtable = table - struct.unpack_from("<i", config, table)[0]
     offset = struct.unpack_from("<H", config, vtable + 4 + slot * 2)[0]
     return struct.unpack_from("<" + kind, config, table + offset)[0] if offset else default
+
+
+def source_image(request):
+    """The image to start from, or None. Draw Things itself refuses to go on when the size is wrong."""
+    if not request.HasField("image"):
+        return None
+    data = {hashlib.sha256(c).digest(): c for c in request.contents}[request.image]
+    codec, _, _, kind, _, count, height, width, channels = struct.unpack_from("<I8i", data)
+    assert (codec, kind, count, channels) == (0, 0x20000, 1, 3), (codec, kind, count, channels)
+    return np.frombuffer(data, np.float16, offset=68).reshape(height, width, channels).astype(np.float32)
 
 
 class Service(rpc.ImageGenerationServiceServicer):
@@ -65,6 +77,11 @@ class Service(rpc.ImageGenerationServiceServicer):
         steps, seed = read(config, 4, "I"), read(config, 3, "I")
         print(f"Generate {request.prompt!r} {width}x{height} steps={steps} seed={seed} "
               f"guidance={read(config, 5, 'f'):.2f} sampler={read(config, 8, 'b')} shift={read(config, 49, 'f'):.2f}", flush=True)
+        source, strength = source_image(request), read(config, 6, "f")
+        if source is not None:
+            print(f"  from an image {source.shape}, strength {strength:.2f}, values {source.min():.2f} to {source.max():.2f}", flush=True)
+            assert source.shape == (height, width, 3)
+            steps = max(1, int(np.ceil(steps * strength - 0.001)))
         context.add_callback(lambda: print("Call ended", flush=True))
         sign = pb.ImageGenerationSignpostProto
         yield pb.ImageGenerationResponse(currentSignpost=sign(textEncoded=sign.TextEncoded()))
@@ -76,7 +93,10 @@ class Service(rpc.ImageGenerationServiceServicer):
             yield pb.ImageGenerationResponse(
                 currentSignpost=sign(sampling=sign.Sampling(step=step)), previewImage=self.tensor(latent))
         yield pb.ImageGenerationResponse(currentSignpost=sign(imageDecoded=sign.ImageDecoded()))
-        data = self.tensor(picture(width, height, seed))
+        image = picture(width, height, seed)
+        if source is not None:
+            image = source + (image - source) * min(strength, 0.6)
+        data = self.tensor(image)
         yield pb.ImageGenerationResponse(downloadSize=len(data))
         size = 4 * 1024 * 1024
         for start in range(0, len(data), size):
@@ -108,7 +128,7 @@ if __name__ == "__main__":
     parser.add_argument("--no-compression", action="store_true")
     parser.add_argument("--step-seconds", type=float, default=0.5)
     args = parser.parse_args()
-    server = grpc.server(futures.ThreadPoolExecutor(4))
+    server = grpc.server(futures.ThreadPoolExecutor(4), options=[("grpc.max_receive_message_length", 1024 ** 3)])
     rpc.add_ImageGenerationServiceServicer_to_server(Service(args), server)
     address = f"0.0.0.0:{args.port}"
     if args.no_tls:

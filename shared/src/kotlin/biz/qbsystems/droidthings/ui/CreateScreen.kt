@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,9 +21,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,21 +37,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.Connection
 import biz.qbsystems.droidthings.Draft
+import biz.qbsystems.droidthings.ImagePicker
 import biz.qbsystems.droidthings.Running
+import biz.qbsystems.droidthings.SourceImage
 import biz.qbsystems.droidthings.core.Catalog
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ModelInfo
+import coil3.compose.AsyncImage
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -71,6 +83,8 @@ class CreateActions(
     val resetModel: (ModelInfo) -> Unit = {},
     val typeModel: (String) -> Unit = {},
     val generate: () -> Unit = {},
+    val imagePickers: List<ImagePicker> = emptyList(),
+    val sourceFile: (SourceImage) -> File = { File(it.file) },
     val openQueue: () -> Unit = {},
     val openServer: () -> Unit = {},
 )
@@ -96,6 +110,7 @@ fun CreateScreen(state: CreateState, actions: CreateActions, modifier: Modifier 
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth(),
             )
+            SourceSection(state, actions)
             ModelRow(state, actions) { pickModel = true }
             ShapeRow(state.draft.config, actions.editConfig)
             Row(
@@ -166,6 +181,86 @@ private fun ConnectionRow(connection: Connection, onClick: () -> Unit) = Row(
         )
         Spacer(Modifier.width(8.dp))
         Text(connection.shortLabel(), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Says which image is set, but shows it only when asked, so that nobody else sees it on this screen. */
+@Composable
+private fun SourceSection(state: CreateState, actions: CreateActions) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val source = state.draft.source
+    var menu by remember { mutableStateOf(false) }
+    var show by rememberSaveable { mutableStateOf(false) }
+    Surface(
+        onClick = { menu = true },
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = if (source == null) 16.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Source image", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    source?.run { "$origin · $width × $height" } ?: "Add a photo or an image",
+                    style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (source == null) Icon(AppIcons.Expand, null, Modifier.size(20.dp))
+            else IconButton({ actions.edit { it.copy(source = null, strength = null) } }) {
+                Icon(AppIcons.Close, "Remove the source image", Modifier.size(20.dp))
+            }
+            DropdownMenu(menu, { menu = false }) {
+                if (source != null) DropdownMenuItem(
+                    text = { Text("Show") },
+                    leadingIcon = { Icon(AppIcons.View, null) },
+                    onClick = {
+                        menu = false
+                        show = true
+                    },
+                )
+                for (picker in actions.imagePickers) {
+                    DropdownMenuItem(
+                        text = { Text(picker.label) },
+                        leadingIcon = { Icon(picker.icon, null) },
+                        onClick = {
+                            menu = false
+                            picker.open()
+                        },
+                    )
+                }
+            }
+        }
+    }
+    if (source == null) return@Column
+    val edits = state.catalog.edits(state.draft.config)
+    // Until the Mac answers, it is not known whether this model edits. The job then finds out by itself.
+    val known = state.connection is Connection.Connected || state.catalog.models.isNotEmpty() || state.draft.strength != null
+    ValueSlider(
+        "How much to change", state.draft.strengthFor(edits), 0.05f..1f, 0.05f, { if (known) it.percent() else "Automatic" },
+    ) { v -> actions.edit { it.copy(strength = v) } }
+    Text(
+        if (edits) "This model edits images. Leave this at 100% and describe the change, such as “make it winter”."
+        else "Low stays close to the image, high follows the prompt. At 100% the image is not used.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (show) {
+        val config = state.draft.config
+        AlertDialog(
+            onDismissRequest = { show = false },
+            confirmButton = { TextButton({ show = false }) { Text("Close") } },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AsyncImage(
+                        actions.sourceFile(source), "Source image", contentScale = ContentScale.Crop,
+                        modifier = Modifier.weight(1f, fill = false).aspectRatio(config.width.toFloat() / config.height)
+                            .clip(MaterialTheme.shapes.small),
+                    )
+                    Text("Cut to the shape of the new image, ${config.width} × ${config.height}.")
+                }
+            },
+        )
     }
 }
 

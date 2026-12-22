@@ -73,7 +73,8 @@ private fun JobCard(item: QueueItem, running: Running?, onRemove: () -> Unit, on
         val config = item.draft.config
         val left = item.draft.count - item.done
         Text(
-            "${item.modelName} · ${config.width} × ${config.height} · ${config.steps} steps" + if (left > 1) " · $left images" else "",
+            "${item.modelName} · ${config.width} × ${config.height} · ${config.steps} steps" + (if (left > 1) " · $left images" else "") +
+                if (item.draft.source != null) " · from an image" else "",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (running != null) {

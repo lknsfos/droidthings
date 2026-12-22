@@ -16,6 +16,8 @@ class Tensor(val width: Int, val height: Int, val channels: Int, val values: Flo
         private const val HEADER = 68
         private const val CODEC_NONE = 0
         private const val CODEC_FPZIP = 0xf7217
+        private const val MEMORY_CPU = 1
+        private const val FORMAT_NHWC = 2
         private const val TYPE_FLOAT32 = 0x04000
         private const val TYPE_FLOAT16 = 0x20000
         private const val MAX_VALUES = 64 * 1024 * 1024
@@ -45,6 +47,33 @@ class Tensor(val width: Int, val height: Int, val channels: Int, val values: Flo
                 }
             }
             return PixelImage(shape.width, shape.height, pixels)
+        }
+
+        /** The reverse of [decodeImage], uncompressed and without transparency. */
+        fun encodeImage(image: PixelImage): ByteArray {
+            val buffer = ByteBuffer.allocate(HEADER + image.argb.size * 3 * 2).order(ByteOrder.LITTLE_ENDIAN)
+            val header = intArrayOf(CODEC_NONE, MEMORY_CPU, FORMAT_NHWC, TYPE_FLOAT16, 0, 1, image.height, image.width, 3)
+            header.forEach(buffer::putInt)
+            buffer.position(HEADER)
+            for (pixel in image.argb) {
+                buffer.putShort(HALF_OF_BYTE[(pixel shr 16) and 0xff])
+                buffer.putShort(HALF_OF_BYTE[(pixel shr 8) and 0xff])
+                buffer.putShort(HALF_OF_BYTE[pixel and 0xff])
+            }
+            return buffer.array()
+        }
+
+        /** 0 to 255 as half floats from -1 to 1. */
+        private val HALF_OF_BYTE = ShortArray(256) { floatToHalf(it / 127.5f - 1f) }
+
+        /** For numbers from -1 to 1. The ones too small for a normal half float become 0. */
+        internal fun floatToHalf(value: Float): Short {
+            val bits = value.toRawBits()
+            val sign = (bits ushr 16) and 0x8000
+            // Rounds to the nearest. A carry out of the mantissa rightly raises the exponent.
+            val rounded = (bits and 0x7fffffff) + 0x1000
+            val exponent = (rounded ushr 23) - 112
+            return (if (exponent <= 0) sign else sign or (exponent shl 10) or ((rounded ushr 13) and 0x3ff)).toShort()
         }
 
         private class Shape(val width: Int, val height: Int, val channels: Int) {

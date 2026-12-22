@@ -24,9 +24,17 @@ fun architectureName(version: String?): String = when {
     else -> version.split('_').joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
 }
 
-data class ModelInfo(val file: String, val name: String, val version: String?, val defaultSize: Int)
+data class ModelInfo(
+    val file: String, val name: String, val version: String?, val defaultSize: Int,
+    /** Follows an instruction such as "make it winter" and keeps the rest of the source image by itself. */
+    val edits: Boolean = false,
+)
 
-data class LoraInfo(val file: String, val name: String, val version: String?, val weight: Float)
+data class LoraInfo(
+    val file: String, val name: String, val version: String?, val weight: Float,
+    /** Turns a plain model into one that edits. */
+    val edits: Boolean = false,
+)
 
 /** What the server has on disk. Empty when "Model Browsing" is off in Draw Things. */
 data class Catalog(
@@ -39,17 +47,24 @@ data class Catalog(
         if (model?.version == null) loras to emptyList()
         else loras.partition { it.version == null || it.version == model.version }
 
+    /** Whether this model, with these LoRAs, edits. */
+    fun edits(config: GenerationConfig) = models.any { it.file == config.model && it.edits } ||
+        loras.any { lora -> lora.edits && config.loras.any { it.file == lora.file } }
+
     companion object {
+        /** Draw Things' names for the ways in which a model can look at the source image while it draws. */
+        private val EDITING = setOf("editing", "kontext", "kontext_kv", "qwenimage_edit_plus", "qwenimage_edit_2511")
+
         internal fun parse(models: ByteArray, loras: ByteArray, files: List<String>) = Catalog(
             models = entries(models).mapNotNull { item ->
                 val file = item.text("file") ?: return@mapNotNull null
                 val scale = (item["default_scale"] as? JsonPrimitive)?.intOrNull ?: 16
-                ModelInfo(file, item.text("name") ?: file, item.text("version"), GenerationConfig.snap(scale * 64))
+                ModelInfo(file, item.text("name") ?: file, item.text("version"), GenerationConfig.snap(scale * 64), item.text("modifier") in EDITING)
             }.distinctBy { it.file }.sortedBy { it.name.lowercase() },
             loras = entries(loras).mapNotNull { item ->
                 val file = item.text("file") ?: return@mapNotNull null
                 val weight = ((item["weight"] as? JsonObject)?.get("value") as? JsonPrimitive)?.floatOrNull
-                LoraInfo(file, item.text("name") ?: file, item.text("version"), weight ?: 0.6f)
+                LoraInfo(file, item.text("name") ?: file, item.text("version"), weight ?: 0.6f, item.text("modifier") in EDITING)
             }.distinctBy { it.file }.sortedBy { it.name.lowercase() },
             files = files.toSet(),
         )

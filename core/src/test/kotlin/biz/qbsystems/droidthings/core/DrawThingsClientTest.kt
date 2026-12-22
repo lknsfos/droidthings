@@ -18,12 +18,14 @@ import io.grpc.stub.StreamObserver
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -75,6 +77,28 @@ class DrawThingsClientTest {
         assertTrue(request.chunked)
     }
 
+    @Test fun `sends the source image and the strength`() = runBlocking {
+        val config = GenerationConfig(model = "m.ckpt", width = 320, height = 256)
+        val source = PixelImage(320, 256, IntArray(320 * 256) { (0xff shl 24) or it })
+        start().generate(config, 7, "a cat", "", null, source, 0.4f).toList()
+        val request = checkNotNull(fake.request)
+        val data = request.contentsList.single().toByteArray()
+        assertEquals(MessageDigest.getInstance("SHA-256").digest(data).toList(), request.image.toByteArray().toList())
+        assertEquals(source.argb.toList(), Tensor.decodeImage(data).argb.toList())
+        assertEquals(config.toFlatBuffer(7, 0.4f).toList(), request.configuration.toByteArray().toList())
+        client!!.run().toList()
+        assertFalse(fake.request!!.hasImage())
+        assertFailsWith<IllegalArgumentException> { client!!.generate(config.copy(width = 512), 7, "", "", null, source).toList() }
+        Unit
+    }
+
+    @Test fun `knows which models edit`() = runBlocking {
+        val catalog = start().connect().catalog
+        assertFalse(catalog.edits(GenerationConfig("z.ckpt")))
+        assertTrue(catalog.edits(GenerationConfig("a.ckpt")))
+        assertTrue(catalog.edits(GenerationConfig("z.ckpt", loras = listOf(LoraSetting("l.ckpt")))))
+    }
+
     @Test fun `cancelling reaches the server`() = runBlocking {
         assertIs<GenerationEvent.Progress>(start().run("forever").first())
         assertTrue(fake.cancelled.await(5, TimeUnit.SECONDS))
@@ -109,8 +133,8 @@ class DrawThingsClientTest {
             if (request.sharedSecret != secret) reply.sharedSecretMissing = true
             else reply.setMessage("HELLO").addFiles("a.ckpt").setOverride(
                 MetadataOverride.newBuilder()
-                    .setModels(ByteString.copyFromUtf8("""[{"name":"Zeta","file":"z.ckpt","version":"v1","default_scale":8},{"name":"Alpha","file":"a.ckpt","version":"sdxl_base_v0.9","default_scale":16,"mmdit":{"x":1}}]"""))
-                    .setLoras(ByteString.copyFromUtf8("""[{"name":"L","file":"l.ckpt","version":"v1","weight":{"value":0.8,"lower_bound":-1,"upper_bound":2}}]""")),
+                    .setModels(ByteString.copyFromUtf8("""[{"name":"Zeta","file":"z.ckpt","version":"v1","default_scale":8},{"name":"Alpha","file":"a.ckpt","version":"sdxl_base_v0.9","default_scale":16,"modifier":"kontext","mmdit":{"x":1}}]"""))
+                    .setLoras(ByteString.copyFromUtf8("""[{"name":"L","file":"l.ckpt","version":"v1","modifier":"editing","weight":{"value":0.8,"lower_bound":-1,"upper_bound":2}}]""")),
             )
             observer.onNext(reply.build())
             observer.onCompleted()

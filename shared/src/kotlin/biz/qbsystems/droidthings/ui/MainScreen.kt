@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Badge
@@ -21,6 +22,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import biz.qbsystems.droidthings.Connection
+import biz.qbsystems.droidthings.ImagePicker
 import biz.qbsystems.droidthings.MainViewModel
 import biz.qbsystems.droidthings.core.Catalog
 
@@ -63,6 +66,8 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
 
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     val open = items.find { it.id == openId }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val pickers = platform.imagePickers(viewModel::startFrom)
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(message) {
@@ -71,7 +76,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
             viewModel.messageShown()
         }
     }
-    platform.BackHandler(enabled = open == null && tab != Tab.CREATE && address != null) { viewModel.openTab(Tab.CREATE) }
+    platform.BackHandler(enabled = open == null && !choosing && tab != Tab.CREATE && address != null) { viewModel.openTab(Tab.CREATE) }
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -98,6 +103,8 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             resetModel = viewModel::resetModel,
                             typeModel = viewModel::typeModel,
                             generate = onGenerate,
+                            imagePickers = pickers + ImagePicker("From the DroidThings gallery", AppIcons.Grid) { choosing = true },
+                            sourceFile = viewModel.sources::file,
                             openQueue = { viewModel.openTab(Tab.QUEUE) },
                             openServer = { viewModel.openTab(Tab.SERVER) },
                         ),
@@ -116,6 +123,20 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                 }
             }
         }
+        if (choosing) {
+            platform.BackHandler(true) { choosing = false }
+            Surface(Modifier.fillMaxSize()) {
+                GalleryScreen(
+                    items, viewModel.gallery::file, asGrid, viewModel::showGalleryAsGrid,
+                    onOpen = {
+                        choosing = false
+                        viewModel.startFrom(it)
+                    },
+                    modifier = Modifier.safeDrawingPadding(),
+                    onCancel = { choosing = false },
+                )
+            }
+        }
         if (open != null) {
             platform.BackHandler(true) { openId = null }
             ImageScreen(
@@ -127,6 +148,11 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                 onShare = { viewModel.share(open) },
                 onReuse = {
                     viewModel.reuse(open)
+                    openId = null
+                    viewModel.openTab(Tab.CREATE)
+                },
+                onStart = {
+                    viewModel.startFrom(open)
                     openId = null
                     viewModel.openTab(Tab.CREATE)
                 },

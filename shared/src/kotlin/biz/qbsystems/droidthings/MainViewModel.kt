@@ -7,6 +7,7 @@ import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.ServerAddress
 import biz.qbsystems.droidthings.ui.Tab
+import biz.qbsystems.droidthings.ui.withRatio
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +23,7 @@ class MainViewModel(private val app: Services) : ViewModel() {
     val server = app.server
     val generator = app.generator
     val gallery = app.gallery
+    val sources = app.sources
 
     private val draftState = MutableStateFlow(app.settings.draft ?: Draft())
     val draft = draftState.asStateFlow()
@@ -43,6 +45,7 @@ class MainViewModel(private val app: Services) : ViewModel() {
         get() = server.info.value?.catalog ?: Catalog()
 
     init {
+        sources.keepOnly((generator.queue.value.map { it.draft } + draftState.value).mapNotNull { it.source })
         viewModelScope.launch { gallery.load() }
         viewModelScope.launch { draftState.debounce(400).collect { app.settings.draft = it } }
         viewModelScope.launch {
@@ -80,13 +83,17 @@ class MainViewModel(private val app: Services) : ViewModel() {
     /** Brings back what was last used with this model, or its recommended settings. */
     fun selectModel(model: ModelInfo) {
         val config = app.settings.modelConfig(model.file) ?: recommendedFor(model)
-        draftState.update { it.copy(config = config) }
+        draftState.update { it.copy(config = config.fitting(it.source), strength = null) }
     }
 
     fun resetModel(model: ModelInfo) {
         app.settings.forgetModelConfig(model.file)
-        draftState.update { it.copy(config = recommendedFor(model)) }
+        draftState.update { it.copy(config = recommendedFor(model).fitting(it.source)) }
     }
+
+    /** Settings of another model come with their own shape, which would cut the source image. */
+    private fun GenerationConfig.fitting(source: SourceImage?) =
+        if (source == null) this else withRatio(source.width.toFloat() / source.height)
 
     /** For servers with Model Browsing off, where the file name has to be typed. */
     fun typeModel(file: String) = editConfig { it.copy(model = file.trim()) }
@@ -99,10 +106,32 @@ class MainViewModel(private val app: Services) : ViewModel() {
     }
 
     fun reuse(item: GalleryItem) {
+        val source = item.source?.takeIf { sources.file(it).exists() }
         draftState.update {
-            it.copy(prompt = item.prompt, negativePrompt = item.negativePrompt, config = item.config, seed = item.seed, count = 1)
+            it.copy(
+                prompt = item.prompt, negativePrompt = item.negativePrompt, config = item.config, seed = item.seed, count = 1,
+                source = source, strength = item.strength,
+            )
         }
         app.settings.saveModelConfig(item.config)
+        if (item.source != null && source == null) messageState.value = "The source image is no longer kept. Choose it again."
+    }
+
+    /** Starts the next image from this one. */
+    fun startFrom(item: GalleryItem) = startFrom(PickedImage("From the gallery") { gallery.file(item).readBytes() })
+
+    fun startFrom(picked: PickedImage) {
+        viewModelScope.launch {
+            try {
+                val source = sources.add(picked)
+                edit { it.copy(source = source) }
+                editConfig { it.fitting(source) }
+            } catch (_: IOException) {
+                messageState.value = "This image can't be opened"
+            } catch (_: OutOfMemoryError) {
+                messageState.value = "This image is too large for this ${platform.device}'s memory"
+            }
+        }
     }
 
     fun connect(address: ServerAddress) = server.connect(address)

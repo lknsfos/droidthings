@@ -1,17 +1,34 @@
 package biz.qbsystems.droidthings
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
+import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Size
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
+import androidx.core.graphics.applyCanvas
+import androidx.core.graphics.createBitmap
 import biz.qbsystems.droidthings.core.ClientDevice
 import biz.qbsystems.droidthings.core.PixelImage
 import biz.qbsystems.droidthings.ui.AppIcons
@@ -19,6 +36,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 
 class AndroidPlatform(private val context: Context) : Platform {
     override val deviceName: String = Build.MODEL ?: "Android"
@@ -34,6 +53,78 @@ class AndroidPlatform(private val context: Context) : Platform {
 
     private fun bitmap(image: PixelImage) =
         Bitmap.createBitmap(image.argb, image.width, image.height, Bitmap.Config.ARGB_8888)
+
+    override fun importImage(data: ByteArray, target: File, maxSize: Int): IntSize {
+        // Turns photos upright by itself.
+        val bitmap = decode(ImageDecoder.createSource(ByteBuffer.wrap(data))) { size ->
+            val scale = minOf(1f, maxSize.toFloat() / maxOf(size.width, size.height))
+            setTargetSize((size.width * scale).roundToInt().coerceAtLeast(1), (size.height * scale).roundToInt().coerceAtLeast(1))
+        }
+        // JPEG has no transparency, which would turn black.
+        val solid = if (!bitmap.hasAlpha()) bitmap else createBitmap(bitmap.width, bitmap.height).applyCanvas {
+            drawColor(Color.WHITE)
+            drawBitmap(bitmap, 0f, 0f, null)
+        }
+        target.outputStream().use { solid.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        return IntSize(solid.width, solid.height)
+    }
+
+    override fun readImage(file: File, width: Int, height: Int): PixelImage {
+        val bitmap = decode(ImageDecoder.createSource(file)) { size ->
+            val scale = maxOf(width.toFloat() / size.width, height.toFloat() / size.height)
+            val scaledWidth = (size.width * scale).roundToInt().coerceAtLeast(width)
+            val scaledHeight = (size.height * scale).roundToInt().coerceAtLeast(height)
+            setTargetSize(scaledWidth, scaledHeight)
+            val left = (scaledWidth - width) / 2
+            val top = (scaledHeight - height) / 2
+            crop = Rect(left, top, left + width, top + height)
+        }
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        return PixelImage(width, height, pixels)
+    }
+
+    private fun decode(source: ImageDecoder.Source, prepare: ImageDecoder.(Size) -> Unit): Bitmap =
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+            decoder.prepare(info.size)
+        }
+
+    @Composable
+    override fun imagePickers(onPicked: (PickedImage) -> Unit): List<ImagePicker> {
+        val latest by rememberUpdatedState(onPicked)
+        // Always the same file, because Android may end the app while the camera is open.
+        val photo = remember { File(context.cacheDir, "camera/photo.jpg") }
+        val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+            if (!taken) photo.delete()
+            else latest(PickedImage("Photo") { photo.readBytes().also { photo.delete() } })
+        }
+        val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) latest(PickedImage("From this phone") { read(uri) })
+        }
+        return remember {
+            listOf(
+                ImagePicker("Take a photo", AppIcons.Camera) {
+                    photo.parentFile?.mkdirs()
+                    try {
+                        camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", photo))
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(context, "No camera app found", Toast.LENGTH_LONG).show()
+                    }
+                },
+                ImagePicker("Choose from this phone", AppIcons.Gallery) {
+                    photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+            )
+        }
+    }
+
+    private fun read(uri: Uri): ByteArray = try {
+        (context.contentResolver.openInputStream(uri) ?: throw IOException("Nothing to read")).use { it.readBytes() }
+    } catch (e: SecurityException) {
+        throw IOException("Not allowed to read this image", e)
+    }
 
     /** Copies the image to Pictures/DroidThings, where Photos and other apps see it. */
     override suspend fun save(file: File): String = withContext(Dispatchers.IO) {

@@ -4,6 +4,7 @@ import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ServerAddress
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.math.ceil
 
 /** What is on the Create screen. */
 @Serializable
@@ -14,8 +15,20 @@ data class Draft(
     /** Null picks a new random seed for every image. */
     val seed: Long? = null,
     val count: Int = 1,
+    /** Null draws from the prompt alone. */
+    val source: SourceImage? = null,
+    /** How much of the source image is replaced, from 0 to 1. Null leaves the choice to [strengthFor]. */
+    val strength: Float? = null,
 ) {
     val isReady: Boolean get() = config.model.isNotEmpty() && prompt.isNotBlank()
+
+    /** Editing models get the source image as a reference and start from scratch. Others paint over it. */
+    fun strengthFor(edits: Boolean): Float = strength ?: if (edits) 1f else 0.6f
+
+    /** Draw Things skips the first steps when it paints over an image. */
+    val steps: Int
+        get() = if (source == null) config.steps
+        else ceil(config.steps * strengthFor(false) - 0.001f).toInt().coerceAtLeast(1)
 }
 
 /** Text kept under a name. Null removes it. */

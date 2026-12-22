@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -36,6 +39,7 @@ import biz.qbsystems.droidthings.ui.QueueScreen
 import biz.qbsystems.droidthings.ui.ServerScreen
 import biz.qbsystems.droidthings.ui.Tab
 import biz.qbsystems.droidthings.ui.TabBar
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -90,6 +94,56 @@ class ScreensTest {
         show("create", Tab.CREATE) { CreateScreen(CreateState(draft, connected, catalog), CreateActions(generate = { pressed++ }), it) }
         compose.onNodeWithText("Generate").assertIsEnabled().performClick()
         assertEquals(1, pressed)
+    }
+
+    @Test fun source() {
+        var state by mutableStateOf(draft.copy(source = SourceImage("x.jpg", "Photo", 1536, 2048)))
+        var picked = 0
+        val editing = model.copy(file = "edit.ckpt", edits = true)
+        val models = catalog.copy(models = listOf(model, editing))
+        show("create-source", Tab.CREATE) {
+            val actions = CreateActions(edit = { change -> state = change(state) }, imagePickers = listOf(ImagePicker("Take a photo", AppIcons.Camera) { picked++ }))
+            CreateScreen(CreateState(state, connected, models), actions, it)
+        }
+        compose.onNodeWithText("60%").assertExists()
+        // The image itself is shown only when asked for.
+        compose.onNodeWithContentDescription("Source image").assertDoesNotExist()
+        state = state.copy(config = config.copy(model = editing.file))
+        compose.onNodeWithText("100%").assertExists()
+        compose.onNodeWithText("Photo · 1536 × 2048").performClick()
+        compose.onNodeWithText("Take a photo").performClick()
+        assertEquals(1, picked)
+        compose.onNodeWithText("Photo · 1536 × 2048").performClick()
+        compose.onNodeWithText("Show").performClick()
+        compose.onNodeWithContentDescription("Source image").assertExists()
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithContentDescription("Remove the source image").performClick()
+        assertEquals(null, state.source)
+        compose.onNodeWithText("Add a photo or an image").assertExists()
+    }
+
+    @Test fun offline() {
+        val waiting = draft.copy(source = SourceImage("x.jpg", "Photo", 1536, 2048))
+        show("create-offline", Tab.CREATE) { CreateScreen(CreateState(waiting, Connection.Connecting), CreateActions(), it) }
+        compose.onNodeWithText("Automatic").assertExists()
+    }
+
+    @Test fun steps() {
+        val source = draft.copy(source = SourceImage("x.jpg", "Photo", 10, 10), config = config.copy(steps = 20))
+        assertEquals(listOf(20, 12, 1, 20), listOf(source.copy(source = null), source, source.copy(strength = 0.05f), source.copy(strength = 1f)).map { it.steps })
+    }
+
+    @Test fun oldSettings() {
+        val old = Json.decodeFromString<Draft>("""{"prompt":"a","config":{"model":"m"}}""")
+        assertEquals(Draft("a", config = GenerationConfig("m")), old)
+    }
+
+    @Test fun choose() {
+        var chosen = ""
+        show("choose", Tab.CREATE) { GalleryScreen(listOf(item), { File("x") }, false, {}, { chosen = it.id }, it, onCancel = {}) }
+        compose.onNodeWithText(draft.prompt).performClick()
+        compose.onNodeWithText("Use this image").performClick()
+        assertEquals("a", chosen)
     }
 
     @Test fun lightTheme() = show("create-light", Tab.CREATE, dark = false) {
@@ -154,5 +208,5 @@ class ScreensTest {
         assertEquals("b", opened)
     }
 
-    @Test fun image() = show("image", Tab.GALLERY) { ImageScreen(item, File("x"), ImageActions("Save to Photos", "Share", AppIcons.Share, "Share report"), {}, {}, {}, {}, {}) }
+    @Test fun image() = show("image", Tab.GALLERY) { ImageScreen(item, File("x"), ImageActions("Save to Photos", "Share", AppIcons.Share, "Share report"), {}, {}, {}, {}, {}, {}) }
 }

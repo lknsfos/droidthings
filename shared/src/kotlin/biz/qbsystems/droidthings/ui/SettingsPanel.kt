@@ -49,6 +49,8 @@ import kotlin.math.roundToInt
 
 internal fun Float.short(): String = String.format(Locale.US, "%.2f", this).trimEnd('0').trimEnd('.')
 
+internal fun Float.percent(): String = "${(this * 100).roundToInt()}%"
+
 @Composable
 fun SettingsPanel(state: CreateState, actions: CreateActions) {
     val config = state.draft.config
@@ -118,12 +120,13 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
 }
 
 @Composable
-private fun ValueSlider(
-    label: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float, onChange: (Float) -> Unit,
+internal fun ValueSlider(
+    label: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float,
+    format: (Float) -> String = Float::short, onChange: (Float) -> Unit,
 ) = Column {
     Row {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(value.short(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        Text(format(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
     }
     Slider(
         value = value.coerceIn(range),
@@ -173,7 +176,7 @@ private fun LoraRow(name: String, weight: Float, onWeight: (Float) -> Unit, onRe
             Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             IconButton(onRemove) { Icon(AppIcons.Close, "Remove $name", Modifier.size(18.dp)) }
         }
-        Column(Modifier.padding(end = 12.dp)) { ValueSlider("Weight", weight, -1.5f..2.5f, 0.05f, onWeight) }
+        Column(Modifier.padding(end = 12.dp)) { ValueSlider("Weight", weight, -1.5f..2.5f, 0.05f, onChange = onWeight) }
     }
 }
 

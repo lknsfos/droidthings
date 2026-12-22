@@ -37,6 +37,22 @@ class DecodingTest {
         assertFailsWith<IllegalArgumentException> { Tensor.parse(resource("image_fpzip.bin").copyOf(5000)) }
     }
 
+    @Test fun `an encoded image decodes to the same pixels`() {
+        val image = PixelImage(16, 48, IntArray(16 * 48) { (0xff shl 24) or (it % 256 shl 16) or (it / 3 shl 8) or (255 - it % 256) })
+        val back = Tensor.decodeImage(Tensor.encodeImage(image))
+        assertEquals(listOf(16, 48), listOf(back.width, back.height))
+        assertEquals(image.argb.toList(), back.argb.toList())
+        // Same header as the server writes, apart from the size.
+        val header = { bytes: ByteArray -> ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).let { b -> List(17) { b.getInt(it * 4) } } }
+        assertEquals(header(resource("image_raw.bin")).toMutableList().also { it[6] = 48; it[7] = 16 }, header(Tensor.encodeImage(image)))
+    }
+
+    @Test fun `floats become half floats`() {
+        for (v in listOf(0f, 1f, -1f, 0.5f, 0.99996f, -0.3333f, 0.003921628f)) {
+            assertEquals(v, Tensor.halfToFloat(Tensor.floatToHalf(v).toInt()), 0.0005f)
+        }
+    }
+
     @Test fun `half float edge values`() {
         assertEquals(1f, Tensor.halfToFloat(0x3c00))
         assertEquals(-2f, Tensor.halfToFloat(0xc000))

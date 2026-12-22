@@ -70,6 +70,7 @@ class Generator(
     private val server: ServerRepository,
     private val settings: SettingsStore,
     private val gallery: GalleryStore,
+    private val sources: SourceStore,
     private val scope: CoroutineScope,
 ) {
     private val runningState = MutableStateFlow<Running?>(null)
@@ -140,7 +141,7 @@ class Generator(
 
     private fun next() = queueState.value.firstOrNull { it.error == null }
 
-    private fun QueueItem.running() = Running(id, done + 1, draft.count, draft.config.steps)
+    private fun QueueItem.running() = Running(id, done + 1, draft.count, draft.steps)
 
     private fun change(edit: (List<QueueItem>) -> List<QueueItem>) {
         queueState.update(edit)
@@ -152,18 +153,32 @@ class Generator(
 
     private suspend fun work(item: QueueItem) {
         val address = server.address.value ?: return
-        val draft = item.draft
+        val config = item.draft.config
+        val source = try {
+            item.draft.source?.let { sources.pixels(it, config.width, config.height) }
+        } catch (_: IOException) {
+            update(item.id) { it.copy(error = "The source image can't be read. Remove this job and choose the image again.") }
+            return
+        }
         val error = try {
             server.client(address).use { client ->
+                // Jobs added while the Mac was out of reach don't know yet whether their model edits.
+                val draft = if (source == null || item.draft.strength != null) item.draft else {
+                    val catalog = (server.info.value ?: client.connect()).catalog
+                    item.draft.copy(strength = item.draft.strengthFor(catalog.edits(config)))
+                }
+                val job = item.copy(draft = draft)
                 for (index in item.done until draft.count) {
                     val seed = draft.seed?.let { (it + index) and 0xffffffffL } ?: Random.nextLong(1L shl 32)
-                    runningState.value = Running(item.id, index + 1, draft.count, draft.config.steps)
-                    client.generate(draft.config, seed, draft.prompt, draft.negativePrompt, item.modelVersion)
+                    runningState.value = Running(item.id, index + 1, draft.count, draft.steps)
+                    client.generate(
+                        draft.config, seed, draft.prompt, draft.negativePrompt, item.modelVersion, source, draft.strengthFor(false),
+                    )
                         .collect { event ->
                             when (event) {
                                 is GenerationEvent.Progress -> onProgress(event)
                                 is GenerationEvent.Finished ->
-                                    event.images.forEachIndexed { n, image -> save(item, seed, n, image) }
+                                    event.images.forEachIndexed { n, image -> save(job, seed, n, image) }
                             }
                         }
                     update(item.id) { it.copy(done = index + 1) }
@@ -206,6 +221,8 @@ class Generator(
             seed = seed,
             width = image.width,
             height = image.height,
+            source = job.draft.source,
+            strength = job.draft.strength.takeIf { job.draft.source != null },
         )
         gallery.add(item, image)
     }

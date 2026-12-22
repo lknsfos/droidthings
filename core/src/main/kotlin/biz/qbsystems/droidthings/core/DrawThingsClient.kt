@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.Serializable
 import java.io.Closeable
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -96,13 +97,20 @@ class DrawThingsClient(
         )
     }
 
-    /** Runs one generation. Cancelling the collector cancels it on the server too. */
+    /**
+     * Runs one generation. Cancelling the collector cancels it on the server too.
+     * The [source] must have the width and height of the [config], or Draw Things stops working.
+     */
     fun generate(
         config: GenerationConfig, seed: Long, prompt: String, negativePrompt: String, modelVersion: String?,
+        source: PixelImage? = null, strength: Float = 1f,
     ): Flow<GenerationEvent> = flow {
+        require(source == null || (source.width == config.width && source.height == config.height)) {
+            "The source image has the wrong size"
+        }
         val images = mutableListOf<PixelImage>()
         var partial = ByteString.EMPTY
-        responses(config, seed, prompt, negativePrompt).collect { response ->
+        responses(config, seed, prompt, negativePrompt, source, strength).collect { response ->
             for (data in response.generatedImagesList) partial = partial.concat(data)
             if (response.generatedImagesCount > 0) {
                 if (response.chunkState == ChunkState.LAST_CHUNK) {
@@ -135,7 +143,7 @@ class DrawThingsClient(
         val (stage, step) = when (signpost.signpostCase) {
             SignpostCase.SAMPLING -> Stage.SAMPLING to signpost.sampling.step
             SignpostCase.SECONDPASSSAMPLING -> Stage.SAMPLING to signpost.secondPassSampling.step
-            SignpostCase.TEXTENCODED -> Stage.SAMPLING to 0
+            SignpostCase.TEXTENCODED, SignpostCase.IMAGEENCODED -> Stage.SAMPLING to 0
             SignpostCase.IMAGEDECODED, SignpostCase.SECONDPASSIMAGEDECODED -> Stage.DECODING to 0
             SignpostCase.FACERESTORED, SignpostCase.IMAGEUPSCALED -> Stage.UPSCALING to 0
             else -> Stage.ENCODING_TEXT to 0
@@ -148,17 +156,22 @@ class DrawThingsClient(
     }
 
     private fun responses(
-        config: GenerationConfig, seed: Long, prompt: String, negativePrompt: String,
+        config: GenerationConfig, seed: Long, prompt: String, negativePrompt: String, source: PixelImage?, strength: Float,
     ): Flow<ImageGenerationResponse> = callbackFlow {
         val request = ImageGenerationRequest.newBuilder()
             .setScaleFactor(1)
             .setPrompt(prompt)
             .setNegativePrompt(negativePrompt)
-            .setConfiguration(ByteString.copyFrom(config.toFlatBuffer(seed)))
+            .setConfiguration(ByteString.copyFrom(config.toFlatBuffer(seed, if (source == null) 1f else strength)))
             .setUser(clientName)
             .setDevice(if (device == ClientDevice.PHONE) DeviceType.PHONE else DeviceType.LAPTOP)
             .setChunked(true)
         if (address.secret.isNotEmpty()) request.sharedSecret = address.secret
+        if (source != null) {
+            val data = Tensor.encodeImage(source)
+            request.image = ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(data))
+            request.addContents(ByteString.copyFrom(data))
+        }
 
         var call: ClientCallStreamObserver<ImageGenerationRequest>? = null
         ImageGenerationServiceGrpc.newStub(connection).generateImage(

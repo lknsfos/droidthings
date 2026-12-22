@@ -3,6 +3,7 @@ package biz.qbsystems.droidthings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.IntSize
 import biz.qbsystems.droidthings.core.ClientDevice
 import biz.qbsystems.droidthings.core.PixelImage
 import biz.qbsystems.droidthings.core.ServerAddress
@@ -22,6 +23,19 @@ interface Platform {
 
     fun imageBitmap(image: PixelImage): ImageBitmap
     fun writePng(image: PixelImage, file: File)
+
+    /**
+     * Writes any image as an upright JPEG without metadata, such as the place where a photo was taken.
+     * Each side of it is at most [maxSize]. Throws an IOException if this is not an image.
+     */
+    fun importImage(data: ByteArray, target: File, maxSize: Int): IntSize
+
+    /** Scales the image to cover this size and cuts off what is left over on both sides. */
+    fun readImage(file: File, width: Int, height: Int): PixelImage
+
+    /** Called on the main screen for as long as the app is open. */
+    @Composable
+    fun imagePickers(onPicked: (PickedImage) -> Unit): List<ImagePicker>
 
     /** Copies the image to a place outside the app. Returns what to tell the person, if anything. */
     suspend fun save(file: File): String?
@@ -59,6 +73,7 @@ class Services(val platform: Platform, storage: TextStorage, files: File, cache:
     val crashes = CrashReport(files)
     val settings by lazy { SettingsStore(storage) }
     val gallery by lazy { GalleryStore(File(files, "images"), platform) }
+    val sources by lazy { SourceStore(File(files, "sources"), platform) }
     val server by lazy { ServerRepository(File(cache, "configs.json"), platform, settings, scope) }
-    val generator by lazy { Generator(platform, server, settings, gallery, scope) }
+    val generator by lazy { Generator(platform, server, settings, gallery, sources, scope) }
 }

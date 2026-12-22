@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,10 +68,13 @@ import kotlin.math.exp
 fun GalleryScreen(
     items: List<GalleryItem>, file: (GalleryItem) -> File, asGrid: Boolean, onAsGrid: (Boolean) -> Unit,
     onOpen: (GalleryItem) -> Unit, modifier: Modifier = Modifier,
+    /** Set when an image is being chosen for the Create screen. */
+    onCancel: (() -> Unit)? = null,
 ) {
     Column(modifier.padding(horizontal = 16.dp)) {
         Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Gallery", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (onCancel != null) IconButton(onCancel) { Icon(AppIcons.Back, "Back") }
+            Text(if (onCancel == null) "Gallery" else "Choose an image", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             ViewButton(AppIcons.List, "Show as list", !asGrid) { onAsGrid(false) }
             ViewButton(AppIcons.Grid, "Show as thumbnails", asGrid) { onAsGrid(true) }
         }
@@ -93,7 +97,7 @@ fun GalleryScreen(
                 LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                     items(items, key = { it.id }) { item ->
                         GalleryRow(
-                            item, file(item), item.id == expanded,
+                            item, file(item), item.id == expanded, if (onCancel == null) "Open image" else "Use this image",
                             onToggle = { expanded = if (expanded == item.id) null else item.id },
                             onOpen = { onOpen(item) },
                         )
@@ -122,7 +126,9 @@ private fun Thumbnail(item: GalleryItem, file: File, modifier: Modifier) = Async
 
 /** One plain line. The icon stays too small to make out, and the details open on a tap. */
 @Composable
-private fun GalleryRow(item: GalleryItem, file: File, expanded: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) = Column(
+private fun GalleryRow(
+    item: GalleryItem, file: File, expanded: Boolean, action: String, onToggle: () -> Unit, onOpen: () -> Unit,
+) = Column(
     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onToggle),
 ) {
     Row(Modifier.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -141,20 +147,24 @@ private fun GalleryRow(item: GalleryItem, file: File, expanded: Boolean, onToggl
                 item.modelName,
                 config.loras.takeIf { it.isNotEmpty() }?.joinToString(prefix = "LoRA: ") { "${it.file} (${it.weight.short()})" },
                 "${item.width} × ${item.height} · ${config.steps} steps · guidance ${config.guidanceScale.short()}",
+                item.sourceLine(),
                 "${Sampler.of(config.sampler).label} · seed ${item.seed}",
                 DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.createdAt)),
             )) {
                 Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onOpen, contentPadding = PaddingValues(0.dp)) { Text("Open image") }
+            TextButton(onOpen, contentPadding = PaddingValues(0.dp)) { Text(action) }
         }
     }
 }
 
+private fun GalleryItem.sourceLine() =
+    if (source == null) null else "From an image" + strength?.let { " · change ${it.percent()}" }.orEmpty()
+
 @Composable
 fun ImageScreen(
     item: GalleryItem, file: File, actions: ImageActions, onClose: () -> Unit, onSave: () -> Unit, onShare: () -> Unit,
-    onReuse: () -> Unit, onDelete: () -> Unit,
+    onReuse: () -> Unit, onStart: () -> Unit, onDelete: () -> Unit,
 ) = Surface(Modifier.fillMaxSize()) {
     var confirmDelete by remember { mutableStateOf(false) }
     var zoom by remember(item.id) { mutableFloatStateOf(1f) }
@@ -204,7 +214,8 @@ fun ImageScreen(
                     Text(item.prompt, style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "${item.modelName} · ${item.width} × ${item.height} · ${item.config.steps} steps · " +
-                            "guidance ${item.config.guidanceScale.short()} · ${Sampler.of(item.config.sampler).label} · seed ${item.seed}",
+                            "guidance ${item.config.guidanceScale.short()} · ${Sampler.of(item.config.sampler).label} · seed ${item.seed}" +
+                            item.sourceLine()?.let { " · $it" }.orEmpty(),
                         Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -212,7 +223,11 @@ fun ImageScreen(
                 }
             }
         }
-        Button(onReuse, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { Text("Use these settings") }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tight = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            OutlinedButton(onReuse, Modifier.weight(1f), contentPadding = tight) { Text("Use these settings", maxLines = 1) }
+            Button(onStart, Modifier.weight(1f), contentPadding = tight) { Text("Start from this image", maxLines = 1) }
+        }
     }
     if (confirmDelete) {
         AlertDialog(

@@ -44,7 +44,7 @@ enum class Sampler(val label: String) {
 @Serializable
 data class LoraSetting(val file: String, val weight: Float = 0.6f, val mode: String = "all")
 
-/** Everything needed for one text to image request. */
+/** The settings of one request, apart from the prompt and the source image. */
 @Serializable
 data class GenerationConfig(
     val model: String = "",
@@ -76,8 +76,11 @@ data class GenerationConfig(
         )
     }
 
-    /** The FlatBuffer that Draw Things expects in ImageGenerationRequest.configuration. */
-    fun toFlatBuffer(seed: Long): ByteArray {
+    /**
+     * The FlatBuffer that Draw Things expects in ImageGenerationRequest.configuration.
+     * [strength] says how much of a source image is replaced, from 0 to 1.
+     */
+    fun toFlatBuffer(seed: Long, strength: Float = 1f): ByteArray {
         val values = HashMap<String, JsonElement>(APP_DEFAULTS)
         values.putAll(extras)
         values["width"] = JsonPrimitive(width)
@@ -88,7 +91,7 @@ data class GenerationConfig(
         values["shift"] = JsonPrimitive(shift)
         values["seed"] = JsonPrimitive(seed and 0xffffffffL)
         values["model"] = JsonPrimitive(model)
-        values["strength"] = JsonPrimitive(1f)
+        values["strength"] = JsonPrimitive(strength)
         values["batchCount"] = JsonPrimitive(1)
         values["batchSize"] = JsonPrimitive(1)
         // This app makes still images, so video models are asked for a single frame.

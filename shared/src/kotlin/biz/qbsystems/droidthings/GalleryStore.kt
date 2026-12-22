@@ -22,6 +22,8 @@ data class GalleryItem(
     val seed: Long,
     val width: Int,
     val height: Int,
+    val source: SourceImage? = null,
+    val strength: Float? = null,
 )
 
 /** Finished images, kept in a folder of the app as a PNG and a JSON file each. */
