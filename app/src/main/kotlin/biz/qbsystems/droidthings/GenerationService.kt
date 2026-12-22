@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
  */
 class GenerationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val app get() = application as DroidThingsApp
+    private val generator get() = (application as DroidThingsApp).services.generator
     private var watcher: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -49,12 +49,12 @@ class GenerationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ServiceCompat.startForeground(
-            this, NOTIFICATION, notification(app.generator.running.value), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            this, NOTIFICATION, notification(generator.running.value), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
-        if (intent?.action == ACTION_CANCEL) app.generator.cancel()
+        if (intent?.action == ACTION_CANCEL) generator.cancel()
         watcher?.cancel()
         watcher = scope.launch {
-            app.generator.running.distinctUntilChangedBy { it?.label }.collect { running ->
+            generator.running.distinctUntilChangedBy { it?.label }.collect { running ->
                 if (running == null) stopSelf(startId)
                 else getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(running))
             }
@@ -64,7 +64,7 @@ class GenerationService : Service() {
 
     // Android limits how long this kind of service may run each day.
     override fun onTimeout(startId: Int, fgsType: Int) {
-        app.generator.pause()
+        generator.pause()
         stopSelf()
     }
 

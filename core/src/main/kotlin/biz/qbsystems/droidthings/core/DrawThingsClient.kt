@@ -43,6 +43,8 @@ data class ServerAddress(
 
 data class ServerInfo(val catalog: Catalog, val modelBrowsing: Boolean)
 
+enum class ClientDevice { PHONE, COMPUTER }
+
 enum class Stage { STARTING, ENCODING_TEXT, SAMPLING, DECODING, UPSCALING, DOWNLOADING }
 
 sealed interface GenerationEvent {
@@ -56,7 +58,9 @@ class DrawThingsException(val reason: Reason, detail: String? = null, cause: Thr
 }
 
 /** Talks to the API server inside the Draw Things app, or to gRPCServerCLI. */
-class DrawThingsClient(private val address: ServerAddress, private val clientName: String) : Closeable {
+class DrawThingsClient(
+    private val address: ServerAddress, private val clientName: String, private val device: ClientDevice = ClientDevice.PHONE,
+) : Closeable {
     private val connection: ManagedChannel = OkHttpChannelBuilder
         .forAddress(address.host, address.port)
         .maxInboundMessageSize(MAX_MESSAGE)
@@ -152,7 +156,7 @@ class DrawThingsClient(private val address: ServerAddress, private val clientNam
             .setNegativePrompt(negativePrompt)
             .setConfiguration(ByteString.copyFrom(config.toFlatBuffer(seed)))
             .setUser(clientName)
-            .setDevice(DeviceType.PHONE)
+            .setDevice(if (device == ClientDevice.PHONE) DeviceType.PHONE else DeviceType.LAPTOP)
             .setChunked(true)
         if (address.secret.isNotEmpty()) request.sharedSecret = address.secret
 

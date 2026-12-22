@@ -7,6 +7,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -23,6 +24,7 @@ import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.ServerAddress
 import biz.qbsystems.droidthings.core.ServerInfo
 import biz.qbsystems.droidthings.core.Stage
+import biz.qbsystems.droidthings.ui.AppIcons
 import biz.qbsystems.droidthings.ui.CreateActions
 import biz.qbsystems.droidthings.ui.CreateScreen
 import biz.qbsystems.droidthings.ui.CreateState
@@ -100,7 +102,7 @@ class ScreensTest {
     }
 
     private val preview =
-        Bitmap.createBitmap(IntArray(128 * 96) { (0xff shl 24) or ((it % 128) shl 17) or 0x4060 }, 128, 96, Bitmap.Config.ARGB_8888)
+        Bitmap.createBitmap(IntArray(128 * 96) { (0xff shl 24) or ((it % 128) shl 17) or 0x4060 }, 128, 96, Bitmap.Config.ARGB_8888).asImageBitmap()
     private val progress = Running("1", 1, 2, 8, Stage.SAMPLING, 5, preview)
 
     @Test fun running() {
@@ -152,5 +154,5 @@ class ScreensTest {
         assertEquals("b", opened)
     }
 
-    @Test fun image() = show("image", Tab.GALLERY) { ImageScreen(item, File("x"), {}, {}, {}, {}, {}) }
+    @Test fun image() = show("image", Tab.GALLERY) { ImageScreen(item, File("x"), ImageActions("Save to Photos", "Share", AppIcons.Share, "Share report"), {}, {}, {}, {}, {}) }
 }

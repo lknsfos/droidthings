@@ -1,0 +1,141 @@
+package biz.qbsystems.droidthings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import biz.qbsystems.droidthings.core.Catalog
+import biz.qbsystems.droidthings.core.GenerationConfig
+import biz.qbsystems.droidthings.core.ModelInfo
+import biz.qbsystems.droidthings.core.ServerAddress
+import biz.qbsystems.droidthings.ui.Tab
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.IOException
+
+@OptIn(FlowPreview::class)
+class MainViewModel(private val app: Services) : ViewModel() {
+    val platform = app.platform
+    val server = app.server
+    val generator = app.generator
+    val gallery = app.gallery
+
+    private val draftState = MutableStateFlow(app.settings.draft ?: Draft())
+    val draft = draftState.asStateFlow()
+
+    private val messageState = MutableStateFlow<String?>(null)
+    val message = messageState.asStateFlow()
+
+    // Kept here and not in the saved state: after a restart the app should open on Create.
+    private val tabState = MutableStateFlow(if (server.address.value == null) Tab.SERVER else Tab.CREATE)
+    val tab = tabState.asStateFlow()
+
+    private val gridState = MutableStateFlow(app.settings.galleryAsGrid)
+    val galleryAsGrid = gridState.asStateFlow()
+
+    private val crashState = MutableStateFlow(app.crashes.read())
+    val crash = crashState.asStateFlow()
+
+    private val catalog: Catalog
+        get() = server.info.value?.catalog ?: Catalog()
+
+    init {
+        viewModelScope.launch { gallery.load() }
+        viewModelScope.launch { draftState.debounce(400).collect { app.settings.draft = it } }
+        viewModelScope.launch {
+            combine(server.info, server.recommended) { info, _ -> info }.collect { info ->
+                val models = info?.catalog?.models.orEmpty()
+                val current = draftState.value.config.model
+                if (models.isNotEmpty() && models.none { it.file == current }) selectModel(models.first())
+                // Recommended settings can arrive after the first model was picked.
+                else models.find { it.file == current }?.let { if (app.settings.modelConfig(it.file) == null) resetModel(it) }
+            }
+        }
+    }
+
+    fun openTab(tab: Tab) {
+        tabState.value = tab
+    }
+
+    fun showGalleryAsGrid(grid: Boolean) {
+        gridState.value = grid
+        app.settings.galleryAsGrid = grid
+    }
+
+    fun dismissCrash() {
+        app.crashes.clear()
+        crashState.value = null
+    }
+
+    fun edit(change: (Draft) -> Draft) = draftState.update(change)
+
+    fun editConfig(change: (GenerationConfig) -> GenerationConfig) {
+        draftState.update { it.copy(config = change(it.config)) }
+        app.settings.saveModelConfig(draftState.value.config)
+    }
+
+    /** Brings back what was last used with this model, or its recommended settings. */
+    fun selectModel(model: ModelInfo) {
+        val config = app.settings.modelConfig(model.file) ?: recommendedFor(model)
+        draftState.update { it.copy(config = config) }
+    }
+
+    fun resetModel(model: ModelInfo) {
+        app.settings.forgetModelConfig(model.file)
+        draftState.update { it.copy(config = recommendedFor(model)) }
+    }
+
+    /** For servers with Model Browsing off, where the file name has to be typed. */
+    fun typeModel(file: String) = editConfig { it.copy(model = file.trim()) }
+
+    private fun recommendedFor(model: ModelInfo) = server.recommended.value.configFor(model, catalog.files)
+
+    fun generate() {
+        val draft = draftState.value
+        generator.add(draft, catalog.models.find { it.file == draft.config.model })
+    }
+
+    fun reuse(item: GalleryItem) {
+        draftState.update {
+            it.copy(prompt = item.prompt, negativePrompt = item.negativePrompt, config = item.config, seed = item.seed, count = 1)
+        }
+        app.settings.saveModelConfig(item.config)
+    }
+
+    fun connect(address: ServerAddress) = server.connect(address)
+
+    fun save(item: GalleryItem) {
+        viewModelScope.launch {
+            messageState.value = try {
+                platform.save(gallery.file(item))
+            } catch (_: IOException) {
+                "Could not save the image"
+            }
+        }
+    }
+
+    fun share(item: GalleryItem) {
+        viewModelScope.launch {
+            messageState.value = try {
+                platform.share(gallery.file(item))
+            } catch (_: IOException) {
+                "Could not read the image"
+            }
+        }
+    }
+
+    fun shareReport(report: String) {
+        platform.shareReport(report)?.let { messageState.value = it }
+    }
+
+    fun delete(item: GalleryItem) {
+        viewModelScope.launch { gallery.delete(item) }
+    }
+
+    fun messageShown() {
+        messageState.value = null
+    }
+}

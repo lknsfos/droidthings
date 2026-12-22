@@ -1,0 +1,64 @@
+package biz.qbsystems.droidthings
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import biz.qbsystems.droidthings.core.ClientDevice
+import biz.qbsystems.droidthings.core.PixelImage
+import biz.qbsystems.droidthings.core.ServerAddress
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import java.io.File
+
+/** What Android and the desktop do differently. */
+interface Platform {
+    /** Shown on the Mac as the device that asked for the image. */
+    val deviceName: String
+    val deviceType: ClientDevice
+
+    /** "phone" or "computer", for messages. */
+    val device: String
+    val actions: ImageActions
+
+    fun imageBitmap(image: PixelImage): ImageBitmap
+    fun writePng(image: PixelImage, file: File)
+
+    /** Copies the image to a place outside the app. Returns what to tell the person, if anything. */
+    suspend fun save(file: File): String?
+
+    /** Hands the image to other apps. Returns what to tell the person, if anything. */
+    suspend fun share(file: File): String?
+    fun shareReport(report: String): String?
+
+    fun discoverServers(): Flow<List<FoundServer>>
+
+    /** The queue started. Android keeps the app awake until it ends. */
+    fun onWorkStarted()
+
+    @Composable
+    fun BackHandler(enabled: Boolean, onBack: () -> Unit)
+}
+
+/** The labels of the two platform buttons above an image. */
+data class ImageActions(val save: String, val share: String, val shareIcon: ImageVector, val shareReport: String)
+
+data class FoundServer(val name: String, val address: ServerAddress) {
+    companion object {
+        /** Draw Things announces itself as "<name>_tls" or "<name>_notls". */
+        const val SERVICE = "_dt-grpc._tcp."
+
+        fun of(service: String, host: String, port: Int) = FoundServer(
+            name = service.removeSuffix("_notls").removeSuffix("_tls"),
+            address = ServerAddress(host, port, tls = !service.endsWith("_notls")),
+        )
+    }
+}
+
+/** Everything that lives as long as the app does. */
+class Services(val platform: Platform, storage: TextStorage, files: File, cache: File, scope: CoroutineScope) {
+    val crashes = CrashReport(files)
+    val settings by lazy { SettingsStore(storage) }
+    val gallery by lazy { GalleryStore(File(files, "images"), platform) }
+    val server by lazy { ServerRepository(File(cache, "configs.json"), platform, settings, scope) }
+    val generator by lazy { Generator(platform, server, settings, gallery, scope) }
+}

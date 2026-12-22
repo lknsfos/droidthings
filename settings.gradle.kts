@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "droidthings"
-include(":core", ":app")
+include(":core", ":app", ":desktop")

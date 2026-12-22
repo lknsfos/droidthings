@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
-import biz.qbsystems.droidthings.core.ServerAddress
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -14,9 +13,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.net.Inet4Address
 import kotlin.coroutines.resume
 
-data class FoundServer(val name: String, val address: ServerAddress)
-
-/** Finds Draw Things on the local network. It announces itself as "<name>_tls" or "<name>_notls". */
+/** Finds Draw Things on the local network. */
 fun discoverServers(context: Context): Flow<List<FoundServer>> = callbackFlow {
     val manager = context.getSystemService(NsdManager::class.java)
     val found = LinkedHashMap<String, FoundServer>()
@@ -42,14 +39,11 @@ fun discoverServers(context: Context): Flow<List<FoundServer>> = callbackFlow {
             val resolved = resolve(manager, service) ?: continue
             val host = resolved.ipAddress() ?: continue
             val name = resolved.serviceName
-            found[name] = FoundServer(
-                name = name.removeSuffix("_notls").removeSuffix("_tls"),
-                address = ServerAddress(host, resolved.port, tls = !name.endsWith("_notls")),
-            )
+            found[name] = FoundServer.of(name, host, resolved.port)
             send(found.values.toList())
         }
     }
-    manager.discoverServices("_dt-grpc._tcp.", NsdManager.PROTOCOL_DNS_SD, listener)
+    manager.discoverServices(FoundServer.SERVICE, NsdManager.PROTOCOL_DNS_SD, listener)
     awaitClose { runCatching { manager.stopServiceDiscovery(listener) } }
 }
 

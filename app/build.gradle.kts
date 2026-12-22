@@ -21,7 +21,7 @@ android {
         // Android 17 asks apps that target 37 for a local network permission.
         targetSdk = 36
         versionCode = 3
-        versionName = "0.2.1"
+        versionName = providers.gradleProperty("appVersion").get()
     }
 
     signingConfigs {
@@ -31,6 +31,12 @@ android {
             keyAlias = keystore.getProperty("keyAlias")
             keyPassword = keystore.getProperty("keyPassword")
         }
+    }
+
+    // The screens and the logic, which the desktop app compiles as well.
+    sourceSets.named("main") {
+        kotlin.directories += "../shared/src/kotlin"
+        resources.directories += "../shared/src/resources"
     }
 
     buildTypes {

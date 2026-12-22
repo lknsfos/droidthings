@@ -8,10 +8,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import biz.qbsystems.droidthings.ui.MainScreen
 
 class MainActivity : ComponentActivity() {
-    private val viewModel by viewModels<MainViewModel>()
+    private val viewModel by viewModels<MainViewModel> {
+        viewModelFactory { initializer { MainViewModel((application as DroidThingsApp).services) } }
+    }
 
     // The result does not matter: images are made with or without the progress notification.
     private val askForNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
