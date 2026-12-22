@@ -24,6 +24,8 @@ data class GalleryItem(
     val height: Int,
     val source: SourceImage? = null,
     val strength: Float? = null,
+    /** Milliseconds from sending the job until the image arrived. Null for images from before 0.5.0. */
+    val took: Long? = null,
 )
 
 /** Finished images, kept in a folder of the app as a PNG and a JSON file each. */

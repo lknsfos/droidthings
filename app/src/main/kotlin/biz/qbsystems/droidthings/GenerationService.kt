@@ -86,7 +86,7 @@ class GenerationService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_create)
             .setContentTitle("Making an image")
-            .setContentText(running?.label)
+            .setContentText(listOfNotNull(running?.label, running?.timeLeft(System.currentTimeMillis())).joinToString(" · "))
             .setProgress(100, ((fraction ?: 0f) * 100).toInt(), fraction == null)
             .setContentIntent(open)
             .addAction(0, "Cancel", cancel)

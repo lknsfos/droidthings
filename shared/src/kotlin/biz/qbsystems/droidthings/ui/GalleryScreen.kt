@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.GalleryItem
 import biz.qbsystems.droidthings.ImageActions
 import biz.qbsystems.droidthings.core.Sampler
+import biz.qbsystems.droidthings.durationText
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -151,6 +152,7 @@ private fun GalleryRow(
                 "${item.width} × ${item.height} · ${config.steps} steps · guidance ${config.guidanceScale.short()}",
                 item.sourceLine(),
                 "${Sampler.of(config.sampler).label} · seed ${item.seed}",
+                item.took?.let { "Made in ${durationText(it)}" },
                 DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.createdAt)),
             )) {
                 Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -220,7 +222,8 @@ fun ImageScreen(
                     Text(
                         "${item.modelName} · ${item.width} × ${item.height} · ${item.config.steps} steps · " +
                             "guidance ${item.config.guidanceScale.short()} · ${Sampler.of(item.config.sampler).label} · seed ${item.seed}" +
-                            item.sourceLine()?.let { " · $it" }.orEmpty(),
+                            item.sourceLine()?.let { " · $it" }.orEmpty() +
+                            item.took?.let { " · made in ${durationText(it)}" }.orEmpty(),
                         Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

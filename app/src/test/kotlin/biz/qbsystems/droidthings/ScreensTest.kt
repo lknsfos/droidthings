@@ -84,7 +84,7 @@ class ScreensTest {
     private val connected = Connection.Connected(ServerInfo(catalog, true))
     private val config = GenerationConfig(model.file, 1024, 768, 8, 1f, 17, 3f, listOf(LoraSetting("ink.ckpt", 0.8f)))
     private val draft = Draft("A lighthouse in a storm, long exposure, cold blue light", config = config)
-    private val item = GalleryItem("a", 0, draft.prompt, "", model.name, config, 42, 1024, 768)
+    private val item = GalleryItem("a", 0, draft.prompt, "", model.name, config, 42, 1024, 768, took = 84_300)
 
     private fun show(name: String, tab: Tab, dark: Boolean = true, content: @Composable (Modifier) -> Unit) {
         compose.setContent {
@@ -174,7 +174,7 @@ class ScreensTest {
 
     private val preview =
         Bitmap.createBitmap(IntArray(128 * 96) { (0xff shl 24) or ((it % 128) shl 17) or 0x4060 }, 128, 96, Bitmap.Config.ARGB_8888).asImageBitmap()
-    private val progress = Running("1", 1, 2, 8, Stage.SAMPLING, 5, preview)
+    private val progress = Running("1", 1, 2, 8, Stage.SAMPLING, 5, preview, System.currentTimeMillis() + 41_000, System.currentTimeMillis() + 170_000)
 
     @Test fun running() {
         show("running", Tab.CREATE) { CreateScreen(CreateState(draft, connected, catalog, running = progress, waiting = 1), CreateActions(), it) }
@@ -228,6 +228,7 @@ class ScreensTest {
         show("gallery", Tab.GALLERY) { GalleryScreen(items, { File("x") }, false, {}, { opened = it.id }, it, { reused = it.id }, { started = it.id }) }
         compose.onNodeWithText("Open image").assertDoesNotExist()
         compose.onNodeWithText(draft.prompt).performClick()
+        compose.onNodeWithText("Made in 1 min 24 s").assertExists()
         shoot("gallery-open")
         compose.onNodeWithText("Open image").performClick()
         compose.onNodeWithText("Use these settings").performClick()
@@ -267,6 +268,29 @@ class ScreensTest {
         // An empty picture has no steps at all.
         waitFor { edge("File") in 1..20 && edge("Preview") in 1..20 }
         shoot("blur-on")
+    }
+
+    @Test fun timeLeft() {
+        val clock = StepClock(0)
+        clock.onStep(0, 5_000)
+        assertEquals(null, clock.perStep)
+        clock.onStep(1, 25_000)
+        assertEquals(20_000L, clock.perStep)
+        // The first step loaded the model. From here on only the others count.
+        clock.onStep(2, 28_000)
+        clock.onStep(4, 36_000)
+        assertEquals(11_000L / 3, clock.perStep)
+        clock.onStep(0, 40_000)
+        assertEquals(null, clock.perStep)
+
+        assertEquals(listOf("1 s", "45 s", "1 min 24 s", "2 min", "1 h 5 min"), listOf(200L, 45_000, 84_300, 120_000, 3_900_000).map(::durationText))
+        assertEquals(listOf("5 s", "45 s", "1 min 20 s", "5 min"), listOf(900L, 41_000, 72_000, 250_000).map(::aboutText))
+        val one = Running("1", 1, 1, 8)
+        assertEquals(null, one.timeLeft(0))
+        assertEquals("About 40 s left", one.copy(readyAt = 40_000).timeLeft(0))
+        assertEquals("Almost done", one.copy(readyAt = 40_000).timeLeft(41_000))
+        assertEquals("About 40 s left · 4 min for all 3", one.copy(count = 3, readyAt = 40_000, allReadyAt = 200_000).timeLeft(0))
+        assertEquals("About 40 s left", one.copy(image = 3, count = 3, readyAt = 40_000, allReadyAt = 40_000).timeLeft(0))
     }
 
     @Test fun settingsAreKept() {

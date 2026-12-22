@@ -29,6 +29,10 @@ data class Running(
     val stage: Stage = Stage.STARTING,
     val step: Int = 0,
     val preview: ImageBitmap? = null,
+    /** When this image should be done, by the system clock. Null until the first step is done. */
+    val readyAt: Long? = null,
+    /** The same for the last image of this job. */
+    val allReadyAt: Long? = null,
 ) {
     /** Null while there is nothing to measure. */
     val fraction: Float?
@@ -50,6 +54,13 @@ data class Running(
             }
             return if (count > 1) "Image $image of $count · $text" else text
         }
+
+    fun timeLeft(now: Long): String? {
+        val left = (readyAt ?: return null) - now
+        val text = if (left <= 0) "Almost done" else "About ${aboutText(left)} left"
+        val all = allReadyAt?.takeIf { image < count } ?: return text
+        return "$text · ${aboutText((all - now).coerceAtLeast(1))} for all $count"
+    }
 }
 
 /** One press of Generate. */
@@ -85,6 +96,9 @@ class Generator(
 
     private var worker: Job? = null
     private var current: Job? = null
+
+    /** How long the last image took after its last step, for decoding and the transfer, and what it was made with. */
+    private var ending: Pair<List<Any>, Long>? = null
 
     fun add(draft: Draft, model: ModelInfo?) {
         change { it + QueueItem(UUID.randomUUID().toString(), draft, model?.name ?: draft.config.model, model?.version) }
@@ -171,14 +185,28 @@ class Generator(
                 for (index in item.done until draft.count) {
                     val seed = draft.seed?.let { (it + index) and 0xffffffffL } ?: Random.nextLong(1L shl 32)
                     runningState.value = Running(item.id, index + 1, draft.count, draft.steps)
+                    val started = System.currentTimeMillis()
+                    val clock = StepClock(started)
+                    var lastStep = started
+                    val kind = listOf(draft.config.model, draft.config.width, draft.config.height)
                     client.generate(
                         draft.config, seed, draft.prompt, draft.negativePrompt, item.modelVersion, source, draft.strengthFor(false),
                     )
                         .collect { event ->
                             when (event) {
-                                is GenerationEvent.Progress -> onProgress(event)
-                                is GenerationEvent.Finished ->
-                                    event.images.forEachIndexed { n, image -> save(job, seed, n, image) }
+                                is GenerationEvent.Progress -> {
+                                    val now = System.currentTimeMillis()
+                                    if (event.stage == Stage.SAMPLING) {
+                                        clock.onStep(event.step, now)
+                                        lastStep = now
+                                    }
+                                    onProgress(event, clock.perStep, now, ending?.takeIf { it.first == kind }?.second ?: 0)
+                                }
+                                is GenerationEvent.Finished -> {
+                                    val now = System.currentTimeMillis()
+                                    ending = kind to now - lastStep
+                                    event.images.forEachIndexed { n, image -> save(job, seed, n, image, now - started) }
+                                }
                             }
                         }
                     update(item.id) { it.copy(done = index + 1) }
@@ -200,16 +228,23 @@ class Generator(
         update(item.id) { it.copy(error = error) }
     }
 
-    private fun onProgress(event: GenerationEvent.Progress) {
+    private fun onProgress(event: GenerationEvent.Progress, perStep: Long?, now: Long, ending: Long) {
         val current = runningState.value ?: return
+        // The stages after the last step bring no new numbers.
+        val measured = event.stage == Stage.SAMPLING
+        val readyAt = if (!measured) current.readyAt else perStep?.let { now + it * (current.steps - event.step).coerceAtLeast(0) + ending }
+        val allReadyAt =
+            if (!measured) current.allReadyAt else perStep?.let { readyAt!! + (it * current.steps + ending) * (current.count - current.image) }
         runningState.value = current.copy(
             stage = event.stage,
             step = event.step,
             preview = event.preview?.let(platform::imageBitmap) ?: current.preview,
+            readyAt = readyAt,
+            allReadyAt = allReadyAt,
         )
     }
 
-    private suspend fun save(job: QueueItem, seed: Long, part: Int, image: PixelImage) {
+    private suspend fun save(job: QueueItem, seed: Long, part: Int, image: PixelImage, took: Long) {
         val now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
         val item = GalleryItem(
             id = "$now-$seed" + if (part > 0) "-$part" else "",
@@ -223,6 +258,7 @@ class Generator(
             height = image.height,
             source = job.draft.source,
             strength = job.draft.strength.takeIf { job.draft.source != null },
+            took = took,
         )
         gallery.add(item, image)
     }

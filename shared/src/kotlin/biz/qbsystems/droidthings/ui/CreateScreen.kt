@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -56,6 +57,7 @@ import biz.qbsystems.droidthings.SourceImage
 import biz.qbsystems.droidthings.core.Catalog
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ModelInfo
+import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -374,8 +376,19 @@ private fun BottomAction(state: CreateState, actions: CreateActions) = Surface(
 }
 
 @Composable
-internal fun RunningBar(running: Running) {
+internal fun RunningBar(running: Running) = Column {
     val fraction = running.fraction
     if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
     else LinearProgressIndicator({ fraction }, Modifier.fillMaxWidth())
+    // A step can take a minute, so the time goes down between steps too.
+    val now by produceState(System.currentTimeMillis(), running.readyAt) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    Text(
+        running.timeLeft(now) ?: "The time left shows after the first step", Modifier.padding(top = 6.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
