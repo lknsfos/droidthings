@@ -13,8 +13,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 @OptIn(FlowPreview::class)
@@ -141,6 +143,44 @@ class MainViewModel(private val app: Services) : ViewModel() {
         if (item.source != null && source == null) messageState.value = "The source image is no longer kept. Choose it again."
     }
 
+    fun copySettings(text: String) = tell { platform.copyText(text) }
+
+    fun pasteSettings() = tell {
+        val text = platform.pasteText()
+        if (text.isNullOrBlank()) "The clipboard is empty" else {
+            importSettings(text)
+            null
+        }
+    }
+
+    private fun tell(action: () -> String?) {
+        try {
+            action()?.let { messageState.value = it }
+        } catch (_: IOException) {
+            messageState.value = "The clipboard is busy. Try again."
+        }
+    }
+
+    /** Fills the Create screen from copied or shared text. */
+    fun importSettings(text: String) {
+        viewModelScope.launch {
+            // Right after the start, the Mac has not yet said what it has.
+            if (server.info.value == null && server.address.value != null) withTimeoutOrNull(MAC_ANSWER_MILLIS) {
+                server.connection.first { it is Connection.Connected || it is Connection.Failed }
+            }
+            val imported = importSettings(text, draftState.value, catalog)
+            if (imported == null) {
+                messageState.value = "There are no image settings in this text"
+                return@launch
+            }
+            draftState.value = imported.draft
+            app.settings.saveModelConfig(imported.draft.config)
+            tabState.value = Tab.CREATE
+            messageState.value =
+                if (imported.skipped.isEmpty()) "Settings added" else "Settings added. Not on this Mac: ${imported.skipped.joinToString()}"
+        }
+    }
+
     /** Starts the next image from this one. */
     fun startFrom(item: GalleryItem) = startFrom(PickedImage("From the gallery") { gallery.file(item).readBytes() })
 
@@ -198,5 +238,9 @@ class MainViewModel(private val app: Services) : ViewModel() {
 
     fun messageShown() {
         messageState.value = null
+    }
+
+    private companion object {
+        const val MAC_ANSWER_MILLIS = 6_000L
     }
 }

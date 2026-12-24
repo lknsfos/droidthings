@@ -58,8 +58,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.GalleryItem
 import biz.qbsystems.droidthings.ImageActions
+import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.Sampler
 import biz.qbsystems.droidthings.durationText
+import biz.qbsystems.droidthings.readableFile
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -70,6 +72,9 @@ fun GalleryScreen(
     items: List<GalleryItem>, file: (GalleryItem) -> File, asGrid: Boolean, onAsGrid: (Boolean) -> Unit,
     onOpen: (GalleryItem) -> Unit, modifier: Modifier = Modifier,
     onReuse: (GalleryItem) -> Unit = {}, onStart: (GalleryItem) -> Unit = {},
+    loraName: (String) -> String = ::readableFile, onCopySettings: (GalleryItem) -> Unit = {},
+    /** Null where text can only be copied. */
+    onShareSettings: ((GalleryItem) -> Unit)? = null,
     /** Set when an image is being chosen for the Create screen. */
     onCancel: (() -> Unit)? = null,
 ) {
@@ -99,11 +104,13 @@ fun GalleryScreen(
                 var expanded by rememberSaveable { mutableStateOf<String?>(null) }
                 LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                     items(items, key = { it.id }) { item ->
-                        GalleryRow(item, file(item), item.id == expanded, { expanded = if (expanded == item.id) null else item.id }) {
+                        GalleryRow(item, file(item), item.id == expanded, loraName, { expanded = if (expanded == item.id) null else item.id }) {
                             if (onCancel == null) {
                                 RowAction("Open image") { onOpen(item) }
                                 RowAction("Use these settings") { onReuse(item) }
                                 RowAction("Start from this image") { onStart(item) }
+                                RowAction("Copy settings") { onCopySettings(item) }
+                                onShareSettings?.let { share -> RowAction("Share settings") { share(item) } }
                             } else RowAction("Use this image") { onOpen(item) }
                         }
                     }
@@ -130,7 +137,8 @@ private fun Thumbnail(item: GalleryItem, file: File, modifier: Modifier) = Pictu
 /** One plain line. The icon stays too small to make out, and the details open on a tap. */
 @Composable
 private fun GalleryRow(
-    item: GalleryItem, file: File, expanded: Boolean, onToggle: () -> Unit, actions: @Composable () -> Unit,
+    item: GalleryItem, file: File, expanded: Boolean, loraName: (String) -> String, onToggle: () -> Unit,
+    actions: @Composable () -> Unit,
 ) = Column(
     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onToggle),
 ) {
@@ -148,7 +156,7 @@ private fun GalleryRow(
             for (line in listOfNotNull(
                 item.negativePrompt.takeIf { it.isNotBlank() }?.let { "Negative: $it" },
                 item.modelName,
-                config.loras.takeIf { it.isNotEmpty() }?.joinToString(prefix = "LoRA: ") { "${it.file} (${it.weight.short()})" },
+                config.loraLine(loraName),
                 "${item.width} × ${item.height} · ${config.steps} steps · guidance ${config.guidanceScale.short()}",
                 item.sourceLine(),
                 "${Sampler.of(config.sampler).label} · seed ${item.seed}",
@@ -166,13 +174,18 @@ private fun GalleryRow(
 private fun RowAction(label: String, onClick: () -> Unit) =
     TextButton(onClick, contentPadding = PaddingValues(0.dp)) { Text(label) }
 
+/** Every LoRA with its weight, or null without any. */
+private fun GenerationConfig.loraLine(name: (String) -> String) =
+    loras.takeIf { it.isNotEmpty() }?.joinToString(prefix = "LoRA: ") { "${name(it.file)} (${it.weight.short()})" }
+
 private fun GalleryItem.sourceLine() =
     if (source == null) null else "From an image" + strength?.let { " · change ${it.percent()}" }.orEmpty()
 
 @Composable
 fun ImageScreen(
     item: GalleryItem, file: File, actions: ImageActions, onClose: () -> Unit, onSave: () -> Unit, onShare: () -> Unit,
-    onReuse: () -> Unit, onStart: () -> Unit, onDelete: () -> Unit,
+    onReuse: () -> Unit, onStart: () -> Unit, onDelete: () -> Unit, loraName: (String) -> String = ::readableFile,
+    onCopySettings: () -> Unit = {}, onShareSettings: (() -> Unit)? = null,
 ) = Surface(Modifier.fillMaxSize()) {
     var confirmDelete by remember { mutableStateOf(false) }
     var zoom by remember(item.id) { mutableFloatStateOf(1f) }
@@ -228,7 +241,17 @@ fun ImageScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    item.config.loraLine(loraName)?.let {
+                        Text(
+                            it, Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                RowAction("Copy settings", onCopySettings)
+                onShareSettings?.let { RowAction("Share settings", it) }
             }
         }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

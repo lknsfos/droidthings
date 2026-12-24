@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.Connection
 import biz.qbsystems.droidthings.Draft
@@ -88,6 +89,10 @@ class CreateActions(
     /** A list of models or LoRAs is about to open. */
     val browse: () -> Unit = {},
     val generate: () -> Unit = {},
+    val pasteSettings: () -> Unit = {},
+    val copySettings: () -> Unit = {},
+    /** Null where text can only be copied. */
+    val shareSettings: (() -> Unit)? = null,
     val imagePickers: List<ImagePicker> = emptyList(),
     val sourceFile: (SourceImage) -> File = { File(it.file) },
     val openQueue: () -> Unit = {},
@@ -106,7 +111,7 @@ fun CreateScreen(state: CreateState, actions: CreateActions, modifier: Modifier 
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            ConnectionRow(state.connection, actions.openServer)
+            ConnectionRow(state, actions)
             OutlinedTextField(
                 value = state.draft.prompt,
                 onValueChange = { text -> actions.edit { it.copy(prompt = text) } },
@@ -169,13 +174,14 @@ private fun GenerationConfig.summary() =
     ).joinToString(" · ")
 
 @Composable
-private fun ConnectionRow(connection: Connection, onClick: () -> Unit) = Row(
+private fun ConnectionRow(state: CreateState, actions: CreateActions) = Row(
     Modifier.fillMaxWidth().padding(top = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
+    val connection = state.connection
     Text("DroidThings", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
     Row(
-        Modifier.clip(CircleShape).clickable(onClick = onClick)
+        Modifier.clip(CircleShape).clickable(onClick = actions.openServer)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -191,6 +197,23 @@ private fun ConnectionRow(connection: Connection, onClick: () -> Unit) = Row(
         )
         Spacer(Modifier.width(8.dp))
         Text(connection.shortLabel(), style = MaterialTheme.typography.labelLarge)
+    }
+    Box {
+        var menu by remember { mutableStateOf(false) }
+        IconButton({ menu = true }) { Icon(AppIcons.More, "Copy or paste settings") }
+        DropdownMenu(menu, { menu = false }) {
+            @Composable
+            fun entry(label: String, icon: ImageVector, enabled: Boolean, action: () -> Unit) = DropdownMenuItem(
+                text = { Text(label) }, leadingIcon = { Icon(icon, null) }, enabled = enabled,
+                onClick = {
+                    menu = false
+                    action()
+                },
+            )
+            entry("Paste settings", AppIcons.Paste, true, actions.pasteSettings)
+            entry("Copy settings", AppIcons.Copy, state.draft.isReady, actions.copySettings)
+            actions.shareSettings?.let { entry("Share settings", AppIcons.Share, state.draft.isReady, it) }
+        }
     }
 }
 

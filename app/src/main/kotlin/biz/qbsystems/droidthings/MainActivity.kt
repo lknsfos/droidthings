@@ -1,6 +1,7 @@
 package biz.qbsystems.droidthings
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -23,6 +24,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Not again when the screen turns, or when the app is opened from the list of recent ones.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) takeSettings(intent)
         setContent {
             MainScreen(viewModel, onGenerate = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -31,6 +34,16 @@ class MainActivity : ComponentActivity() {
                 viewModel.generate()
             })
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeSettings(intent)
+    }
+
+    /** Another app shared text with this one. */
+    private fun takeSettings(intent: Intent) {
+        if (intent.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT)?.let(viewModel::importSettings)
     }
 
     override fun onStart() {

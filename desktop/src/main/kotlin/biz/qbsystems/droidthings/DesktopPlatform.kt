@@ -39,6 +39,7 @@ import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
 import java.awt.image.BufferedImage
 import java.io.File
 import java.io.IOException
@@ -184,6 +185,19 @@ class DesktopPlatform : Platform {
     override fun shareReport(report: String): String {
         copy(StringSelection(report))
         return "Report copied"
+    }
+
+    override fun copyText(text: String): String {
+        copy(StringSelection(text))
+        return "Copied"
+    }
+
+    override fun pasteText(): String? = try {
+        Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String
+    } catch (e: IllegalStateException) {
+        throw IOException("The clipboard is busy", e)
+    } catch (_: UnsupportedFlavorException) {
+        null
     }
 
     private fun copy(content: Transferable) = try {

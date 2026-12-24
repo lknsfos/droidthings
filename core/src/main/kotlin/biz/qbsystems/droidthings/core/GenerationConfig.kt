@@ -8,10 +8,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /** Samplers, in the order of the SamplerType enum on the server. */
 enum class Sampler(val label: String) {
@@ -74,6 +77,25 @@ data class GenerationConfig(
             loras = (settings["loras"] as? JsonArray)?.mapNotNull(::parseLora) ?: loras,
             extras = JsonObject(extras + settings.filterKeys { it in EXTRA_KEYS }),
         )
+    }
+
+    /** The same settings as a Draw Things JSON configuration, which [merge] reads back. */
+    fun toJson(): JsonObject = buildJsonObject {
+        put("model", model)
+        put("width", width)
+        put("height", height)
+        put("steps", steps)
+        put("guidanceScale", guidanceScale)
+        put("sampler", sampler)
+        put("shift", shift)
+        putJsonArray("loras") {
+            for (lora in loras) addJsonObject {
+                put("file", lora.file)
+                put("weight", lora.weight)
+                put("mode", lora.mode)
+            }
+        }
+        for ((key, value) in extras) put(key, value)
     }
 
     /**
@@ -154,6 +176,9 @@ data class GenerationConfig(
 
         const val MIN_SIZE = 256
         const val MAX_SIZE = 2048
+
+        /** Settings that name another file on the server. */
+        val FILE_KEYS = setOf("refinerModel", "upscaler", "faceRestoration")
 
         private const val LORAS_SLOT = 20
         private const val SLOT_COUNT = 97
@@ -262,11 +287,11 @@ data class GenerationConfig(
 
         private fun parseLora(element: JsonElement): LoraSetting? {
             val item = element as? JsonObject ?: return null
-            val file = item["file"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return null
+            val file = (item["file"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return null
             return LoraSetting(
                 file = file,
-                weight = item["weight"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 0.6f,
-                mode = item["mode"]?.jsonPrimitive?.contentOrNull ?: "all",
+                weight = (item["weight"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 0.6f,
+                mode = (item["mode"] as? JsonPrimitive)?.contentOrNull ?: "all",
             )
         }
     }

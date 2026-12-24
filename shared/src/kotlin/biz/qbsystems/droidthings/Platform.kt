@@ -47,6 +47,15 @@ interface Platform {
     suspend fun share(file: File): String?
     fun shareReport(report: String): String?
 
+    /** Puts text on the clipboard. Returns what to tell the person, if the system does not say it by itself. */
+    fun copyText(text: String): String?
+
+    /** The text on the clipboard. */
+    fun pasteText(): String?
+
+    /** Hands text to other apps. Null where copying has to do. */
+    val shareText: ((String) -> Unit)? get() = null
+
     fun discoverServers(): Flow<List<FoundServer>>
 
     /** The queue started. Android keeps the app awake until it ends. */

@@ -20,7 +20,7 @@ android {
         minSdk = 29
         // Android 17 asks apps that target 37 for a local network permission.
         targetSdk = 36
-        versionCode = 9
+        versionCode = 10
         versionName = providers.gradleProperty("appVersion").get()
     }
 

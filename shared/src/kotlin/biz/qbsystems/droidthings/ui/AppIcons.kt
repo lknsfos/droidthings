@@ -24,6 +24,8 @@ object AppIcons {
     val Grid = icon("M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z")
     val Hide = icon("M4,4 L20,20 M9.5,5.8 C10.3,5.6 11.1,5.5 12,5.5 C15.5,5.5 19,7.5 21.5,12 C20.7,13.4 19.8,14.6 18.7,15.5 M15.8,17.7 C14.6,18.2 13.3,18.5 12,18.5 C8.5,18.5 5,16.5 2.5,12 C3.5,10.2 4.7,8.8 6.1,7.8 M10.2,10.3 A2.5,2.5 0 0 0 13.7,13.8")
     val List = icon("M4,5 H8 V9 H4 Z M4,15 H8 V19 H4 Z M12,7 H20 M12,17 H20")
+    val More = icon("M5,12 h0.01 M12,12 h0.01 M19,12 h0.01", 2.8f)
+    val Paste = icon("M9,5 H5 V20 H19 V5 H15 M9,3.5 H15 V7 H9 Z M12,10.5 V16 M9.5,13.5 L12,16 L14.5,13.5")
     val Queue = icon("M4,5 H20 M4,10 H20 M4,15 H11 M4,20 H11 M15,14 L20,17 L15,20 Z")
     val Refresh = icon("M19,8 A8,8 0 1 0 20,13 M19,3.5 V8 H14.5")
     val Save = icon("M12,4 V15 M8,11 L12,15 L16,11 M5,20 H19")
@@ -31,10 +33,10 @@ object AppIcons {
     val Tune = icon("M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M15,5 V9 M9,15 V19")
     val View = icon("M2.5,12 C5,7.5 8.5,5.5 12,5.5 C15.5,5.5 19,7.5 21.5,12 C19,16.5 15.5,18.5 12,18.5 C8.5,18.5 5,16.5 2.5,12 Z M12,9.5 A2.5,2.5 0 1 0 12.01,9.5")
 
-    private fun icon(path: String): ImageVector =
+    private fun icon(path: String, width: Float = 1.8f): ImageVector =
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
             .addPath(
-                addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f,
+                addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = width,
                 strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
             )
             .build()

@@ -3,6 +3,7 @@ package biz.qbsystems.droidthings
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -173,6 +174,21 @@ class AndroidPlatform(private val context: Context) : Platform {
     override fun shareReport(report: String): String? {
         choose(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report))
         return null
+    }
+
+    private val clipboard by lazy { context.getSystemService(ClipboardManager::class.java) }
+
+    override fun copyText(text: String): String? {
+        clipboard.setPrimaryClip(ClipData.newPlainText("DroidThings", text))
+        // Newer Android shows what was copied.
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) null else "Copied"
+    }
+
+    override fun pasteText(): String? =
+        clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+
+    override val shareText: (String) -> Unit = { text ->
+        choose(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text))
     }
 
     private fun choose(send: Intent) =

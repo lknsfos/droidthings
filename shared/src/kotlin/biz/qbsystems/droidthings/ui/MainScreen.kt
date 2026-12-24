@@ -44,6 +44,9 @@ import biz.qbsystems.droidthings.Connection
 import biz.qbsystems.droidthings.GalleryItem
 import biz.qbsystems.droidthings.ImagePicker
 import biz.qbsystems.droidthings.MainViewModel
+import biz.qbsystems.droidthings.settingsText
+import biz.qbsystems.droidthings.readableFile
+import biz.qbsystems.droidthings.Draft
 import biz.qbsystems.droidthings.core.Catalog
 
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -91,6 +94,10 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
         viewModel.openTab(Tab.CREATE)
     }
 
+    fun loraName(file: String) = info?.catalog?.loras?.find { it.file == file }?.name ?: readableFile(file)
+    fun GalleryItem.settings() = settingsText(prompt, negativePrompt, config, seed)
+    fun Draft.settings() = settingsText(prompt, negativePrompt, config, seed)
+
     LaunchedEffect(message) {
         message?.let {
             snackbar.showSnackbar(it)
@@ -130,6 +137,9 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             typeModel = viewModel::typeModel,
                             browse = viewModel::checkServer,
                             generate = onGenerate,
+                            pasteSettings = viewModel::pasteSettings,
+                            copySettings = { viewModel.copySettings(draft.settings()) },
+                            shareSettings = platform.shareText?.let { share -> { share(draft.settings()) } },
                             imagePickers = pickers + ImagePicker("From the DroidThings gallery", AppIcons.Grid) { choosing = true },
                             sourceFile = viewModel.sources::file,
                             openQueue = { viewModel.openTab(Tab.QUEUE) },
@@ -145,7 +155,9 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                     )
                     Tab.GALLERY -> GalleryScreen(
                         items, viewModel.gallery::file, asGrid, viewModel::showGalleryAsGrid, { openId = it.id }, full,
-                        onReuse = ::reuse, onStart = ::startFrom,
+                        onReuse = ::reuse, onStart = ::startFrom, loraName = ::loraName,
+                        onCopySettings = { viewModel.copySettings(it.settings()) },
+                        onShareSettings = platform.shareText?.let { share -> { share(it.settings()) } },
                     )
                     Tab.SERVER -> ServerScreen(address, connection, viewModel::connect, form, platform::discoverServers) {
                         crash?.let { CrashCard(platform.actions.shareReport, { viewModel.shareReport(it) }, viewModel::dismissCrash) }
@@ -163,6 +175,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                         viewModel.startFrom(it)
                     },
                     modifier = Modifier.safeDrawingPadding(),
+                    loraName = ::loraName,
                     onCancel = { choosing = false },
                 )
             }
@@ -182,6 +195,9 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                     openId = null
                     viewModel.delete(open)
                 },
+                loraName = ::loraName,
+                onCopySettings = { viewModel.copySettings(open.settings()) },
+                onShareSettings = platform.shareText?.let { share -> { share(open.settings()) } },
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))

@@ -332,5 +332,27 @@ class ScreensTest {
         assertEquals(listOf(true, true), SettingsStore(storage).run { listOf(blurImages, queuePreview) })
     }
 
-    @Test fun image() = show("image", Tab.GALLERY) { ImageScreen(item, File("x"), ImageActions("Save to Photos", "Share", AppIcons.Share, "Share report"), {}, {}, {}, {}, {}, {}) }
+    @Test fun image() {
+        var copied = 0
+        val actions = ImageActions("Save to Photos", "Share", AppIcons.Share, "Share report")
+        show("image", Tab.GALLERY) {
+            ImageScreen(
+                item, File("x"), actions, {}, {}, {}, {}, {}, {}, loraName = { file -> catalog.loras.first { it.file == file }.name },
+                onCopySettings = { copied++ }, onShareSettings = {},
+            )
+        }
+        compose.onNodeWithText("LoRA: Ink Wash (0.8)").assertExists()
+        compose.onNodeWithText("Share settings").assertExists()
+        compose.onNodeWithText("Copy settings").performClick()
+        assertEquals(1, copied)
+    }
+
+    @Test fun settingsMenu() {
+        var pasted = 0
+        show("create-menu", Tab.CREATE) { CreateScreen(CreateState(draft, connected, catalog), CreateActions(pasteSettings = { pasted++ }), it) }
+        compose.onNodeWithContentDescription("Copy or paste settings").performClick()
+        compose.onNodeWithText("Share settings").assertDoesNotExist()
+        compose.onNodeWithText("Paste settings").performClick()
+        assertEquals(1, pasted)
+    }
 }
