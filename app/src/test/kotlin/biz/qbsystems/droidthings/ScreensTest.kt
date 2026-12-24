@@ -17,14 +17,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.core.Catalog
 import biz.qbsystems.droidthings.core.GenerationConfig
@@ -209,6 +213,30 @@ class ScreensTest {
         }
         compose.onNodeWithText("Film Grain").assertExists()
         compose.onNodeWithText("SDXL").assertExists()
+    }
+
+    @Test fun searchLoras() {
+        val many = List(9) { LoraInfo("m$it.ckpt", "Match $it", "z_image", 0.6f) }
+        compose.setContent {
+            DroidThingsTheme(true) { LoraSheet("Z Image", many, catalog.lorasFor(model).second, {}, {}) }
+        }
+        compose.onNodeWithText("Turbo").assertDoesNotExist()
+        // What only another model has is found as well.
+        compose.onNode(hasSetTextAction()).performTextInput("turbo")
+        compose.onNodeWithText("Turbo").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextReplacement("zzz")
+        compose.onNodeWithText("Nothing found for “zzz”").assertIsDisplayed()
+    }
+
+    @Test fun backgroundHint() {
+        var allowed = 0
+        show("create-background", Tab.CREATE) {
+            CreateScreen(
+                CreateState(draft, connected, catalog, running = progress, backgroundLimited = true), CreateActions(allowBackground = { allowed++ }), it,
+            )
+        }
+        compose.onNodeWithText("Allow").performClick()
+        assertEquals(1, allowed)
     }
 
     @Test @Config(qualifiers = "w400dp-h2100dp-xhdpi")

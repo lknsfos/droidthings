@@ -70,6 +70,8 @@ data class CreateState(
     val running: Running? = null,
     /** Jobs behind the one that is running. */
     val waiting: Int = 0,
+    /** The system may stop jobs in the background, and the person can change that. */
+    val backgroundLimited: Boolean = false,
 ) {
     val model: ModelInfo? get() = catalog.models.find { it.file == draft.config.model }
 
@@ -89,6 +91,8 @@ class CreateActions(
     val imagePickers: List<ImagePicker> = emptyList(),
     val sourceFile: (SourceImage) -> File = { File(it.file) },
     val openQueue: () -> Unit = {},
+    val allowBackground: () -> Unit = {},
+    val closeBackgroundHint: () -> Unit = {},
     val openServer: () -> Unit = {},
 )
 
@@ -342,6 +346,16 @@ private fun BottomAction(state: CreateState, actions: CreateActions) = Surface(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         val running = state.running
+        if (running != null && state.backgroundLimited) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Battery saving may stop this when you switch to another app.",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(actions.allowBackground) { Text("Allow") }
+                IconButton(actions.closeBackgroundHint) { Icon(AppIcons.Close, "Close this hint", Modifier.size(18.dp)) }
+            }
+        }
         if (running != null) {
             Column(
                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)

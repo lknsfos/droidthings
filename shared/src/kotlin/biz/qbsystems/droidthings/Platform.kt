@@ -52,6 +52,10 @@ interface Platform {
     /** The queue started. Android keeps the app awake until it ends. */
     fun onWorkStarted()
 
+    /** Asks to let the app work in the background. Null when the system does not limit it, or no longer does. */
+    @Composable
+    fun allowBackground(): (() -> Unit)? = null
+
     @Composable
     fun BackHandler(enabled: Boolean, onBack: () -> Unit)
 }

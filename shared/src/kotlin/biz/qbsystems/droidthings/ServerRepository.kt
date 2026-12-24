@@ -54,6 +54,13 @@ class ServerRepository(
         refresh()
     }
 
+    /** A job lost its connection. The next check brings it back. */
+    fun lost(target: ServerAddress) {
+        if (target == addressState.value && connecting?.isActive != true) {
+            connectionState.value = Connection.Failed(DrawThingsException(DrawThingsException.Reason.UNREACHABLE).userMessage())
+        }
+    }
+
     /** Checks the saved server again and reloads its models. */
     fun refresh() {
         val target = addressState.value ?: return

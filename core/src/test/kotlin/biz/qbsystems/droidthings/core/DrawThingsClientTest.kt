@@ -15,18 +15,27 @@ import io.grpc.TlsServerCredentials
 import io.grpc.okhttp.OkHttpServerBuilder
 import io.grpc.stub.ServerCallStreamObserver
 import io.grpc.stub.StreamObserver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.ServerSocket
+import java.net.Socket
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DrawThingsClientTest {
@@ -102,6 +111,78 @@ class DrawThingsClientTest {
     @Test fun `cancelling reaches the server`() = runBlocking {
         assertIs<GenerationEvent.Progress>(start().run("forever").first())
         assertTrue(fake.cancelled.await(5, TimeUnit.SECONDS))
+    }
+
+    /** Passes bytes on until it is cut, and then goes silent, as a network does that disappears. */
+    private class Cable(private val target: Int) : AutoCloseable {
+        private val door = ServerSocket(0)
+        val port get() = door.localPort
+        @Volatile private var cut = false
+        private val ends = CopyOnWriteArrayList<Socket>()
+
+        init {
+            thread(isDaemon = true) {
+                runCatching {
+                    while (true) {
+                        val near = door.accept()
+                        val far = Socket("127.0.0.1", target)
+                        ends += listOf(near, far)
+                        pass(near, far)
+                        pass(far, near)
+                    }
+                }
+            }
+        }
+
+        private fun pass(from: Socket, to: Socket) = thread(isDaemon = true) {
+            runCatching {
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val size = from.getInputStream().read(buffer)
+                    if (size < 0) break
+                    if (!cut) to.getOutputStream().run { write(buffer, 0, size); flush() }
+                }
+            }
+        }
+
+        /** With [doorStays] the server still answers new connections, as a busy one does. */
+        fun cut(doorStays: Boolean) {
+            cut = true
+            if (!doorStays) door.close()
+        }
+
+        /** What a program that quits looks like. */
+        fun hangUp() {
+            door.close()
+            ends.forEach { it.close() }
+        }
+
+        override fun close() = door.close()
+    }
+
+    @Test fun `notices that the network is gone, but waits for a silent server`() = runBlocking {
+        start(serverTls = false)
+        for (doorStays in listOf(false, true)) Cable(server!!.port).use { cable ->
+            DrawThingsClient(ServerAddress("127.0.0.1", cable.port, false), "test", quietMillis = 200).use { client ->
+                val found = async(Dispatchers.Default) { runCatching { client.run("forever").onEach { cable.cut(doorStays) }.toList() } }
+                val result = withTimeoutOrNull(3_000) { found.await() }
+                if (doorStays) assertNull(result)
+                else assertEquals(DrawThingsException.Reason.UNREACHABLE, assertIs<DrawThingsException>(result?.exceptionOrNull()).reason)
+                found.cancel()
+            }
+        }
+    }
+
+    @Test fun `a server that quits is out of reach, whatever TLS says`() {
+        for (tls in listOf(true, false)) {
+            start(serverTls = tls)
+            Cable(server!!.port).use { cable ->
+                DrawThingsClient(ServerAddress("127.0.0.1", cable.port, tls), "test").use { client ->
+                    assertEquals(DrawThingsException.Reason.UNREACHABLE, reason { client.run("forever").onEach { cable.hangUp() }.toList() })
+                }
+            }
+            stop()
+        }
     }
 
     private fun reason(block: suspend () -> Unit) =

@@ -1,5 +1,6 @@
 package biz.qbsystems.droidthings
 
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ContentValues
@@ -12,7 +13,9 @@ import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Size
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,8 +23,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
@@ -29,6 +34,8 @@ import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import biz.qbsystems.droidthings.core.ClientDevice
 import biz.qbsystems.droidthings.core.PixelImage
 import biz.qbsystems.droidthings.ui.AppIcons
@@ -173,7 +180,31 @@ class AndroidPlatform(private val context: Context) : Platform {
 
     override fun discoverServers() = discoverServers(context)
 
-    override fun onWorkStarted() = GenerationService.start(context)
+    override fun onWorkStarted() = try {
+        GenerationService.start(context)
+    } catch (_: IllegalStateException) {
+        // Android refuses when the app was left a moment ago. The job then runs for as long as it can.
+    }
+
+    @SuppressLint("BatteryLife")
+    @Composable
+    override fun allowBackground(): (() -> Unit)? {
+        val power = remember { context.getSystemService(PowerManager::class.java) }
+        var allowed by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
+        LifecycleResumeEffect(Unit) {
+            allowed = power.isIgnoringBatteryOptimizations(context.packageName)
+            onPauseOrDispose {}
+        }
+        if (allowed) return null
+        return {
+            val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
+            try {
+                context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(context, "Turn off battery saving for DroidThings in the system settings", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     @Composable
     override fun BackHandler(enabled: Boolean, onBack: () -> Unit) =

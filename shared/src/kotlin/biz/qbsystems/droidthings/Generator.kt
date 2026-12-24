@@ -5,6 +5,7 @@ import biz.qbsystems.droidthings.core.DrawThingsException
 import biz.qbsystems.droidthings.core.GenerationEvent
 import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.PixelImage
+import biz.qbsystems.droidthings.core.ServerAddress
 import biz.qbsystems.droidthings.core.Stage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -100,12 +101,20 @@ class Generator(
     /** How long the last image took after its last step, for decoding and the transfer, and what it was made with. */
     private var ending: Pair<List<Any>, Long>? = null
 
+    /** How often jobs lost the connection since the last finished image, so that nothing is tried forever. */
+    private var losses = 0
+
+    init {
+        scope.launch { server.connection.collect { carryOn() } }
+    }
+
     fun add(draft: Draft, model: ModelInfo?) {
         change { it + QueueItem(UUID.randomUUID().toString(), draft, model?.name ?: draft.config.model, model?.version) }
         resume()
     }
 
     fun retry(id: String) {
+        losses = 0
         change { items -> items.map { if (it.id == id) it.copy(error = null) else it } }
         resume()
     }
@@ -125,9 +134,23 @@ class Generator(
         current?.cancel()
     }
 
-    /** Stops now and keeps every job. */
+    /** Stops now and keeps every job until someone resumes the queue. */
     fun pause() {
         worker?.cancel()
+        settings.interrupted = false
+    }
+
+    /** Stops now, and goes on by itself when the app is opened again. */
+    fun interrupt() {
+        worker?.cancel()
+    }
+
+    /** Goes on after a lost connection, or after the system ended the app, as soon as the Mac answers. */
+    fun carryOn() {
+        if (!settings.interrupted || worker?.isActive == true || losses >= MAX_LOSSES) return
+        if (server.connection.value !is Connection.Connected) return
+        change { items -> items.map { if (it.error == UNREACHABLE) it.copy(error = null) else it } }
+        resume()
     }
 
     fun resume() {
@@ -135,11 +158,16 @@ class Generator(
         val first = next() ?: return
         // Set before the platform is told, because the Android service ends itself when nothing runs.
         runningState.value = first.running()
+        settings.interrupted = true
         platform.onWorkStarted()
         worker = scope.launch {
             try {
                 while (true) {
-                    val item = next() ?: break
+                    val item = next()
+                    if (item == null) {
+                        settings.interrupted = false
+                        break
+                    }
                     runningState.value = item.running()
                     val job = launch { work(item) }
                     current = job
@@ -209,6 +237,7 @@ class Generator(
                                 }
                             }
                         }
+                    losses = 0
                     update(item.id) { it.copy(done = index + 1) }
                 }
             }
@@ -217,7 +246,13 @@ class Generator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: DrawThingsException) {
-            if (e.reason == DrawThingsException.Reason.UNREACHABLE) UNREACHABLE else e.userMessage()
+            if (e.reason == DrawThingsException.Reason.UNREACHABLE) {
+                losses++
+                // Only this connection broke, as when the phone changes networks. The job starts over.
+                if (losses < MAX_LOSSES && answers(address)) return
+                server.lost(address)
+                UNREACHABLE
+            } else e.userMessage()
         } catch (_: IOException) {
             "The image arrived but could not be saved. Check the free space on this ${platform.device}."
         } catch (_: OutOfMemoryError) {
@@ -226,6 +261,13 @@ class Generator(
             "This job could not be sent: ${e.message}"
         }
         update(item.id) { it.copy(error = error) }
+    }
+
+    private suspend fun answers(address: ServerAddress) = try {
+        server.client(address).use { it.connect() }
+        true
+    } catch (_: DrawThingsException) {
+        false
     }
 
     private fun onProgress(event: GenerationEvent.Progress, perStep: Long?, now: Long, ending: Long) {
@@ -264,6 +306,7 @@ class Generator(
     }
 
     private companion object {
+        const val MAX_LOSSES = 3
         val UNREACHABLE = DrawThingsException(DrawThingsException.Reason.UNREACHABLE).userMessage()
     }
 }

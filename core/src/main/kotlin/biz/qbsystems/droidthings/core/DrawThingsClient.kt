@@ -9,26 +9,40 @@ import biz.qbsystems.droidthings.proto.ImageGenerationResponse
 import biz.qbsystems.droidthings.proto.ImageGenerationServiceGrpc
 import biz.qbsystems.droidthings.proto.ImageGenerationSignpostProto.SignpostCase
 import com.google.protobuf.ByteString
+import io.grpc.Attributes
+import io.grpc.CallOptions
+import io.grpc.ClientInterceptor
+import io.grpc.ClientStreamTracer
 import io.grpc.ManagedChannel
+import io.grpc.Metadata
+import io.grpc.MethodDescriptor
+import io.grpc.Channel as ClientChannel
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.grpc.okhttp.OkHttpChannelBuilder
 import io.grpc.stub.ClientCallStreamObserver
 import io.grpc.stub.ClientResponseObserver
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.Serializable
 import java.io.Closeable
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 @Serializable
 data class ServerAddress(
@@ -61,10 +75,31 @@ class DrawThingsException(val reason: Reason, detail: String? = null, cause: Thr
 /** Talks to the API server inside the Draw Things app, or to gRPCServerCLI. */
 class DrawThingsClient(
     private val address: ServerAddress, private val clientName: String, private val device: ClientDevice = ClientDevice.PHONE,
+    /** After this long without news of a generation, the client checks that the server is still there. */
+    private val quietMillis: Long = 8_000,
 ) : Closeable {
+    /** Set once both sides understood each other. A later error is then a lost connection, not a wrong TLS switch. */
+    @Volatile private var connected = false
+
+    private val noteWhenConnected = object : ClientStreamTracer.Factory() {
+        override fun newClientStreamTracer(info: ClientStreamTracer.StreamInfo, headers: Metadata) = object : ClientStreamTracer() {
+            override fun streamCreated(transport: Attributes, headers: Metadata) {
+                connected = true
+            }
+        }
+    }
+
     private val connection: ManagedChannel = OkHttpChannelBuilder
         .forAddress(address.host, address.port)
         .maxInboundMessageSize(MAX_MESSAGE)
+        // Finds connections that only one side still knows about. The server hangs up on clients that ping
+        // more often than every 5 minutes, so [watch] looks after the rest.
+        .keepAliveTime(6, TimeUnit.MINUTES)
+        .keepAliveTimeout(20, TimeUnit.SECONDS)
+        .intercept(object : ClientInterceptor {
+            override fun <A, B> interceptCall(method: MethodDescriptor<A, B>, options: CallOptions, next: ClientChannel) =
+                next.newCall(method, options.withStreamTracerFactory(noteWhenConnected))
+        })
         .apply {
             if (address.tls) {
                 sslSocketFactory(DrawThingsTls.socketFactory)
@@ -173,6 +208,7 @@ class DrawThingsClient(
             request.addContents(ByteString.copyFrom(data))
         }
 
+        val lastNews = AtomicLong(System.nanoTime())
         var call: ClientCallStreamObserver<ImageGenerationRequest>? = null
         ImageGenerationServiceGrpc.newStub(connection).generateImage(
             request.build(),
@@ -182,6 +218,7 @@ class DrawThingsClient(
                 }
 
                 override fun onNext(value: ImageGenerationResponse) {
+                    lastNews.set(System.nanoTime())
                     trySend(value)
                 }
 
@@ -194,8 +231,37 @@ class DrawThingsClient(
                 }
             },
         )
-        awaitClose { call?.cancel("Cancelled", null) }
+        // Not a child of this flow, which would otherwise wait for a slow check before it can end.
+        val watcher = CoroutineScope(Dispatchers.IO).launch {
+            watch(lastNews)
+            close(DrawThingsException(DrawThingsException.Reason.UNREACHABLE))
+        }
+        awaitClose {
+            watcher.cancel()
+            call?.cancel("Cancelled", null)
+        }
     }.buffer(Channel.UNLIMITED)
+
+    /**
+     * Returns once the server is gone. When a network disappears, the connection does not notice for many
+     * minutes. Silence alone means nothing, because one step can take long, so this knocks on the port.
+     * The system answers that by itself, however busy Draw Things is.
+     */
+    private suspend fun watch(lastNews: AtomicLong) {
+        var missed = 0
+        while (missed < MAX_MISSED) {
+            delay(quietMillis / 2)
+            val quiet = System.nanoTime() - lastNews.get() >= TimeUnit.MILLISECONDS.toNanos(quietMillis)
+            missed = if (!quiet || answers()) 0 else missed + 1
+        }
+    }
+
+    private fun answers() = try {
+        Socket().use { it.connect(InetSocketAddress(address.host, address.port), KNOCK_MILLIS) }
+        true
+    } catch (_: IOException) {
+        false
+    }
 
     private fun translate(error: Throwable): Throwable {
         if (error is CancellationException) return error
@@ -203,6 +269,9 @@ class DrawThingsClient(
         val causes = generateSequence(error) { it.cause }.take(10).toList()
         val text = causes.joinToString(" ") { it.message.orEmpty() }
         val reason = when {
+            // Android reports a network that went away as an SSLException too.
+            connected && (status.code == Status.Code.UNAVAILABLE || causes.any { it is IOException }) ->
+                DrawThingsException.Reason.UNREACHABLE
             causes.any { it is javax.net.ssl.SSLException } -> DrawThingsException.Reason.TLS_MISMATCH
             // Speaking plaintext to a TLS port ends the HTTP/2 connection before any reply.
             !address.tls && status.code == Status.Code.UNAVAILABLE && causes.none { it is java.net.ConnectException } &&
@@ -223,5 +292,7 @@ class DrawThingsClient(
     private companion object {
         const val MAX_MESSAGE = 256 * 1024 * 1024
         const val CONNECT_SECONDS = 10L
+        const val KNOCK_MILLIS = 4_000
+        const val MAX_MISSED = 3
     }
 }

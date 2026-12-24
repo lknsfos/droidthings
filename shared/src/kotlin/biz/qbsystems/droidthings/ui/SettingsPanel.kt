@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -196,7 +199,9 @@ private fun LoraRow(name: String, weight: Float, onWeight: (Float) -> Unit, onRe
 fun ModelSheet(models: List<ModelInfo>, selected: String, onSelect: (ModelInfo) -> Unit, onDismiss: () -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     PickerSheet("Models", search, { search = it }, models.size > 8, onDismiss) {
-        items(models.filter { it.name.contains(search, true) || it.file.contains(search, true) }, key = { it.file }) {
+        val found = models.filter { it.name.contains(search, true) || it.file.contains(search, true) }
+        if (found.isEmpty()) item { NothingFound(search) }
+        items(found, key = { it.file }) {
             PickerRow(it.name, architectureName(it.version), it.file == selected) { onSelect(it) }
         }
     }
@@ -219,16 +224,26 @@ private fun LazyListScope.loraRows(
     expanded: Boolean, onSelect: (LoraInfo) -> Unit,
 ) {
     fun List<LoraInfo>.found() = filter { it.name.contains(search, true) || it.file.contains(search, true) }
-    item { PickerHeader(if (matching.isEmpty()) "No LoRAs for $architecture" else "For $architecture") }
-    items(matching.found(), key = { it.file }) { PickerRow(it.name, it.file, false) { onSelect(it) } }
-    if (others.isNotEmpty()) item {
+    val found = matching.found()
+    val foundOthers = others.found()
+    val searching = search.isNotBlank()
+    if (searching && found.isEmpty() && foundOthers.isEmpty()) {
+        item { NothingFound(search) }
+        return
+    }
+    if (!searching || found.isNotEmpty()) {
+        item { PickerHeader(if (matching.isEmpty()) "No LoRAs for $architecture" else "For $architecture") }
+    }
+    items(found, key = { it.file }) { PickerRow(it.name, it.file, false) { onSelect(it) } }
+    if (foundOthers.isNotEmpty()) item {
         var open by rememberSaveable { mutableStateOf(expanded) }
         Column {
-            TextButton({ open = !open }, Modifier.padding(horizontal = 12.dp)) {
+            // A search looks everywhere, so that what it finds is never hidden.
+            if (!searching) TextButton({ open = !open }, Modifier.padding(horizontal = 12.dp)) {
                 Text(if (open) "Hide LoRAs for other models" else "Show ${others.size} for other models")
             }
-            if (open) {
-                for ((version, loras) in others.found().groupBy { it.version }.toSortedMap(compareBy { architectureName(it) })) {
+            if (open || searching) {
+                for ((version, loras) in foundOthers.groupBy { it.version }.toSortedMap(compareBy { architectureName(it) })) {
                     PickerHeader(architectureName(version))
                     for (lora in loras) PickerRow(lora.name, lora.file, false) { onSelect(lora) }
                 }
@@ -241,6 +256,12 @@ private fun LazyListScope.loraRows(
 private fun PickerHeader(text: String) = Text(
     text, Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 4.dp),
     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+)
+
+@Composable
+private fun NothingFound(search: String) = Text(
+    "Nothing found for “${search.trim()}”", Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
 @Composable
@@ -264,20 +285,25 @@ private fun PickerSheet(
     content: LazyListScope.() -> Unit,
 ) = LocalPicking.current.let { picking -> ModalBottomSheet(
     onDismiss,
-    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = picking.byMouse),
+    // A half open sheet would lie behind the keyboard during a search.
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = picking.byMouse || searchable),
     sheetGesturesEnabled = !picking.byMouse,
     dragHandle = { if (picking.byMouse) Spacer(Modifier.height(24.dp)) else BottomSheetDefaults.DragHandle() },
 ) {
-    Text(title, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
-    if (searchable) {
-        OutlinedTextField(
-            search, onSearch, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-            placeholder = { Text("Search") }, singleLine = true, shape = MaterialTheme.shapes.medium,
-        )
-    }
-    val list = rememberLazyListState()
-    Box {
-        LazyColumn(Modifier.fillMaxWidth(), list, content = content)
-        picking.Scrollbar(list, Modifier.matchParentSize())
+    // Full height, so that the sheet does not jump while a search makes the list shorter.
+    Column(if (searchable) Modifier.fillMaxHeight().imePadding() else Modifier) {
+        Text(title, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+        if (searchable) {
+            OutlinedTextField(
+                search, onSearch, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                placeholder = { Text("Search") }, singleLine = true, shape = MaterialTheme.shapes.medium,
+            )
+        }
+        val list = rememberLazyListState()
+        LaunchedEffect(search) { list.scrollToItem(0) }
+        Box {
+            LazyColumn(Modifier.fillMaxWidth(), list, content = content)
+            picking.Scrollbar(list, Modifier.matchParentSize())
+        }
     }
 } }

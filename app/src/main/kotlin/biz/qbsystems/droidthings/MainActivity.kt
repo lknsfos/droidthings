@@ -36,6 +36,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         // A busy Mac may answer late, which would look like a lost connection.
-        if (viewModel.generator.running.value == null) viewModel.server.refresh()
+        if (viewModel.generator.running.value == null) {
+            viewModel.server.refresh()
+            viewModel.generator.carryOn()
+        }
     }
 }

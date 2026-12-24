@@ -64,7 +64,7 @@ class GenerationService : Service() {
 
     // Android limits how long this kind of service may run each day.
     override fun onTimeout(startId: Int, fgsType: Int) {
-        generator.pause()
+        generator.interrupt()
         stopSelf()
     }
 

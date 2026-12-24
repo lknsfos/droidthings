@@ -44,6 +44,9 @@ class MainViewModel(private val app: Services) : ViewModel() {
     private val queuePreviewState = MutableStateFlow(app.settings.queuePreview)
     val queuePreview = queuePreviewState.asStateFlow()
 
+    private val backgroundHintState = MutableStateFlow(!app.settings.backgroundHintClosed)
+    val backgroundHint = backgroundHintState.asStateFlow()
+
     private val crashState = MutableStateFlow(app.crashes.read())
     val crash = crashState.asStateFlow()
 
@@ -82,6 +85,11 @@ class MainViewModel(private val app: Services) : ViewModel() {
     fun showQueuePreview(show: Boolean) {
         queuePreviewState.value = show
         app.settings.queuePreview = show
+    }
+
+    fun closeBackgroundHint() {
+        backgroundHintState.value = false
+        app.settings.backgroundHintClosed = true
     }
 
     fun dismissCrash() {

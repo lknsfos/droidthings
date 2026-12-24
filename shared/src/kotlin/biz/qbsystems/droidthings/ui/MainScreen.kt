@@ -74,6 +74,8 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     val open = items.find { it.id == openId }
     var choosing by rememberSaveable { mutableStateOf(false) }
+    val backgroundHint by viewModel.backgroundHint.collectAsStateWithLifecycle()
+    val allowBackground = platform.allowBackground()
     val pickers = platform.imagePickers(viewModel::startFrom)
     val snackbar = remember { SnackbarHostState() }
 
@@ -118,6 +120,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             hasServer = address != null,
                             running = running,
                             waiting = queue.count { it.error == null && it.id != running?.id },
+                            backgroundLimited = backgroundHint && allowBackground != null,
                         ),
                         actions = CreateActions(
                             edit = viewModel::edit,
@@ -131,6 +134,8 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             sourceFile = viewModel.sources::file,
                             openQueue = { viewModel.openTab(Tab.QUEUE) },
                             openServer = { viewModel.openTab(Tab.SERVER) },
+                            allowBackground = { allowBackground?.invoke() },
+                            closeBackgroundHint = viewModel::closeBackgroundHint,
                         ),
                         modifier = form,
                     )

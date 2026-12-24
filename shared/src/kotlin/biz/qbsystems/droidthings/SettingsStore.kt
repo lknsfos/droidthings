@@ -53,6 +53,16 @@ class SettingsStore(private val storage: TextStorage) {
         get() = read("queue") ?: emptyList()
         set(value) = write("queue", value)
 
+    /** True while the queue is worked on, so after a crash or a lost connection it is known to be unfinished. */
+    var interrupted: Boolean
+        get() = read("interrupted") ?: false
+        set(value) = write("interrupted", value)
+
+    /** Set once the hint about work in the background was closed. */
+    var backgroundHintClosed: Boolean
+        get() = read("backgroundHintClosed") ?: false
+        set(value) = write("backgroundHintClosed", value)
+
     var galleryAsGrid: Boolean
         get() = read("galleryAsGrid") ?: false
         set(value) = write("galleryAsGrid", value)
