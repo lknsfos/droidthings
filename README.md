@@ -5,6 +5,8 @@
 A remote for [Draw Things](https://drawthings.ai), for Android, Linux and Windows. The Mac makes the
 images, the app sends prompts and settings over gRPC and shows the results.
 An image can start from the prompt alone, or from a photo, a file or an earlier image.
+The settings of an image can be copied, sent to someone as text and pasted on the Create screen.
+Finished images are kept in a gallery, with favorites and collections of your own.
 
 ## Set up the Mac
 

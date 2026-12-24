@@ -74,6 +74,12 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
     val items by viewModel.gallery.items.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
 
+    val collectionList by viewModel.collections.all.collectAsStateWithLifecycle()
+    val collection by viewModel.collection.collectAsStateWithLifecycle()
+    val collections = viewModel.collections.let {
+        Collections(collectionList, collection, viewModel::showCollection, it::toggle, it::create, it::rename, it::remove)
+    }
+
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     val open = items.find { it.id == openId }
     var choosing by rememberSaveable { mutableStateOf(false) }
@@ -155,7 +161,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                     )
                     Tab.GALLERY -> GalleryScreen(
                         items, viewModel.gallery::file, asGrid, viewModel::showGalleryAsGrid, { openId = it.id }, full,
-                        onReuse = ::reuse, onStart = ::startFrom, loraName = ::loraName,
+                        onReuse = ::reuse, onStart = ::startFrom, loraName = ::loraName, collections = collections,
                         onCopySettings = { viewModel.copySettings(it.settings()) },
                         onShareSettings = platform.shareText?.let { share -> { share(it.settings()) } },
                     )
@@ -176,6 +182,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                     },
                     modifier = Modifier.safeDrawingPadding(),
                     loraName = ::loraName,
+                    collections = collections,
                     onCancel = { choosing = false },
                 )
             }
@@ -196,6 +203,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                     viewModel.delete(open)
                 },
                 loraName = ::loraName,
+                collections = collections,
                 onCopySettings = { viewModel.copySettings(open.settings()) },
                 onShareSettings = platform.shareText?.let { share -> { share(open.settings()) } },
             )

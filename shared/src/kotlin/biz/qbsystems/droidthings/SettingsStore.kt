@@ -63,6 +63,10 @@ class SettingsStore(private val storage: TextStorage) {
         get() = read("backgroundHintClosed") ?: false
         set(value) = write("backgroundHintClosed", value)
 
+    var collections: List<ImageCollection>
+        get() = read("collections") ?: emptyList()
+        set(value) = write("collections", value)
+
     var galleryAsGrid: Boolean
         get() = read("galleryAsGrid") ?: false
         set(value) = write("galleryAsGrid", value)

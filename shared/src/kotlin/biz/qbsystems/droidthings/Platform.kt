@@ -99,6 +99,7 @@ class Services(val platform: Platform, storage: TextStorage, files: File, cache:
     val crashes = CrashReport(files)
     val settings by lazy { SettingsStore(storage) }
     val gallery by lazy { GalleryStore(File(files, "images"), platform) }
+    val collections by lazy { CollectionStore(settings) }
     val sources by lazy { SourceStore(File(files, "sources"), platform) }
     val server by lazy { ServerRepository(File(cache, "configs.json"), platform, settings, scope) }
     val generator by lazy { Generator(platform, server, settings, gallery, sources, scope) }

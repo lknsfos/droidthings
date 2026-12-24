@@ -8,6 +8,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
+private const val STAR = "M12,3.8 L14.5,9.1 L20.3,9.8 L16,13.8 L17.2,19.6 L12,16.7 L6.8,19.6 L8,13.8 L3.7,9.8 L9.5,9.1 Z"
+
 /** Line icons on a 24 by 24 grid. */
 object AppIcons {
     val Back = icon("M15,5 L8,12 L15,19")
@@ -30,13 +32,15 @@ object AppIcons {
     val Refresh = icon("M19,8 A8,8 0 1 0 20,13 M19,3.5 V8 H14.5")
     val Save = icon("M12,4 V15 M8,11 L12,15 L16,11 M5,20 H19")
     val Share = icon("M12,15 V4 M8,8 L12,4 L16,8 M5,13 V20 H19 V13")
+    val Star = icon(STAR)
+    val StarFilled = icon(STAR, filled = true)
     val Tune = icon("M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M15,5 V9 M9,15 V19")
     val View = icon("M2.5,12 C5,7.5 8.5,5.5 12,5.5 C15.5,5.5 19,7.5 21.5,12 C19,16.5 15.5,18.5 12,18.5 C8.5,18.5 5,16.5 2.5,12 Z M12,9.5 A2.5,2.5 0 1 0 12.01,9.5")
 
-    private fun icon(path: String, width: Float = 1.8f): ImageVector =
+    private fun icon(path: String, width: Float = 1.8f, filled: Boolean = false): ImageVector =
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
             .addPath(
-                addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = width,
+                addPathNodes(path), fill = if (filled) SolidColor(Color.Black) else null, stroke = SolidColor(Color.Black), strokeLineWidth = width,
                 strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
             )
             .build()

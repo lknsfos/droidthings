@@ -54,6 +54,7 @@ import biz.qbsystems.droidthings.core.LoraSetting
 import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.Sampler
 import biz.qbsystems.droidthings.core.architectureName
+import biz.qbsystems.droidthings.readableFile
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -199,7 +200,7 @@ private fun LoraRow(name: String, weight: Float, onWeight: (Float) -> Unit, onRe
 fun ModelSheet(models: List<ModelInfo>, selected: String, onSelect: (ModelInfo) -> Unit, onDismiss: () -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     PickerSheet("Models", search, { search = it }, models.size > 8, onDismiss) {
-        val found = models.filter { it.name.contains(search, true) || it.file.contains(search, true) }
+        val found = models.filter { matches(it.name, it.file, search) }
         if (found.isEmpty()) item { NothingFound(search) }
         items(found, key = { it.file }) {
             PickerRow(it.name, architectureName(it.version), it.file == selected) { onSelect(it) }
@@ -223,7 +224,7 @@ private fun LazyListScope.loraRows(
     architecture: String, matching: List<LoraInfo>, others: List<LoraInfo>, search: String,
     expanded: Boolean, onSelect: (LoraInfo) -> Unit,
 ) {
-    fun List<LoraInfo>.found() = filter { it.name.contains(search, true) || it.file.contains(search, true) }
+    fun List<LoraInfo>.found() = filter { matches(it.name, it.file, search) }
     val found = matching.found()
     val foundOthers = others.found()
     val searching = search.isNotBlank()
@@ -257,6 +258,10 @@ private fun PickerHeader(text: String) = Text(
     text, Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 4.dp),
     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
 )
+
+/** Leaves out the file ending, which would make "p" find everything. */
+private fun matches(name: String, file: String, search: String) =
+    name.contains(search.trim(), true) || readableFile(file).contains(search.trim(), true)
 
 @Composable
 private fun NothingFound(search: String) = Text(

@@ -26,6 +26,7 @@ class MainViewModel(private val app: Services) : ViewModel() {
     val generator = app.generator
     val gallery = app.gallery
     val sources = app.sources
+    val collections = app.collections
 
     private val draftState = MutableStateFlow(app.settings.draft ?: Draft())
     val draft = draftState.asStateFlow()
@@ -39,6 +40,10 @@ class MainViewModel(private val app: Services) : ViewModel() {
 
     private val gridState = MutableStateFlow(app.settings.galleryAsGrid)
     val galleryAsGrid = gridState.asStateFlow()
+
+    /** The collection that the Gallery shows, or null for all images. */
+    private val collectionState = MutableStateFlow<String?>(null)
+    val collection = collectionState.asStateFlow()
 
     private val blurState = MutableStateFlow(app.settings.blurImages)
     val blurImages = blurState.asStateFlow()
@@ -77,6 +82,10 @@ class MainViewModel(private val app: Services) : ViewModel() {
     fun showGalleryAsGrid(grid: Boolean) {
         gridState.value = grid
         app.settings.galleryAsGrid = grid
+    }
+
+    fun showCollection(id: String?) {
+        collectionState.value = id
     }
 
     fun blurImages(blur: Boolean) {
@@ -233,7 +242,10 @@ class MainViewModel(private val app: Services) : ViewModel() {
     }
 
     fun delete(item: GalleryItem) {
-        viewModelScope.launch { gallery.delete(item) }
+        viewModelScope.launch {
+            gallery.delete(item)
+            collections.forget(item.id)
+        }
     }
 
     fun messageShown() {

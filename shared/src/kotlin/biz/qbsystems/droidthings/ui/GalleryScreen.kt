@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -75,40 +77,61 @@ fun GalleryScreen(
     loraName: (String) -> String = ::readableFile, onCopySettings: (GalleryItem) -> Unit = {},
     /** Null where text can only be copied. */
     onShareSettings: ((GalleryItem) -> Unit)? = null,
+    collections: Collections = Collections(),
     /** Set when an image is being chosen for the Create screen. */
     onCancel: (() -> Unit)? = null,
 ) {
+    val shown = collections.current?.let { current -> items.filter { it.id in current.items } } ?: items
+    var sorting by remember { mutableStateOf<GalleryItem?>(null) }
+    sorting?.let { CollectionsDialog(it, collections) { sorting = null } }
     Column(modifier.padding(horizontal = 16.dp)) {
         Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onCancel != null) IconButton(onCancel) { Icon(AppIcons.Back, "Back") }
             Text(if (onCancel == null) "Gallery" else "Choose an image", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (onCancel == null) CollectionMenu(collections)
             BlurButton()
             ViewButton(AppIcons.List, "Show as list", !asGrid) { onAsGrid(false) }
             ViewButton(AppIcons.Grid, "Show as thumbnails", asGrid) { onAsGrid(true) }
         }
+        if (items.isNotEmpty() && collections.all.isNotEmpty()) CollectionChips(collections, editable = onCancel == null)
         when {
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Images you make are kept here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Nothing here yet. Open an image under All and add it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             asGrid -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(110.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
             ) {
-                items(items, key = { it.id }) { item ->
-                    Thumbnail(item, file(item), Modifier.aspectRatio(1f).clickable { onOpen(item) })
+                items(shown, key = { it.id }) { item ->
+                    Box {
+                        Thumbnail(item, file(item), Modifier.aspectRatio(1f).clickable { onOpen(item) })
+                        if (collections.isFavorite(item)) Icon(
+                            AppIcons.StarFilled, "Favorite",
+                            Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                                .padding(4.dp).size(12.dp),
+                            tint = Color.White,
+                        )
+                    }
                 }
             }
             else -> {
                 var expanded by rememberSaveable { mutableStateOf<String?>(null) }
                 LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(items, key = { it.id }) { item ->
-                        GalleryRow(item, file(item), item.id == expanded, loraName, { expanded = if (expanded == item.id) null else item.id }) {
+                    items(shown, key = { it.id }) { item ->
+                        GalleryRow(
+                            item, file(item), item.id == expanded, loraName, { expanded = if (expanded == item.id) null else item.id },
+                            mark = { if (onCancel == null && collections.all.isNotEmpty()) FavoriteButton(item, collections) },
+                        ) {
                             if (onCancel == null) {
                                 RowAction("Open image") { onOpen(item) }
                                 RowAction("Use these settings") { onReuse(item) }
                                 RowAction("Start from this image") { onStart(item) }
+                                if (collections.all.isNotEmpty()) RowAction("Collections") { sorting = item }
                                 RowAction("Copy settings") { onCopySettings(item) }
                                 onShareSettings?.let { share -> RowAction("Share settings") { share(item) } }
                             } else RowAction("Use this image") { onOpen(item) }
@@ -138,7 +161,7 @@ private fun Thumbnail(item: GalleryItem, file: File, modifier: Modifier) = Pictu
 @Composable
 private fun GalleryRow(
     item: GalleryItem, file: File, expanded: Boolean, loraName: (String) -> String, onToggle: () -> Unit,
-    actions: @Composable () -> Unit,
+    mark: @Composable () -> Unit, actions: @Composable () -> Unit,
 ) = Column(
     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onToggle),
 ) {
@@ -149,6 +172,7 @@ private fun GalleryRow(
             item.prompt, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             maxLines = if (expanded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
         )
+        mark()
     }
     if (expanded) {
         Column(Modifier.padding(start = 36.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -185,8 +209,9 @@ private fun GalleryItem.sourceLine() =
 fun ImageScreen(
     item: GalleryItem, file: File, actions: ImageActions, onClose: () -> Unit, onSave: () -> Unit, onShare: () -> Unit,
     onReuse: () -> Unit, onStart: () -> Unit, onDelete: () -> Unit, loraName: (String) -> String = ::readableFile,
-    onCopySettings: () -> Unit = {}, onShareSettings: (() -> Unit)? = null,
+    onCopySettings: () -> Unit = {}, onShareSettings: (() -> Unit)? = null, collections: Collections = Collections(),
 ) = Surface(Modifier.fillMaxSize()) {
+    var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var zoom by remember(item.id) { mutableFloatStateOf(1f) }
     var pan by remember(item.id) { mutableStateOf(Offset.Zero) }
@@ -200,6 +225,10 @@ fun ImageScreen(
             IconButton(onClose) { Icon(AppIcons.Back, "Back") }
             Spacer(Modifier.weight(1f))
             BlurButton()
+            if (collections.all.isNotEmpty()) {
+                FavoriteButton(item, collections)
+                IconButton({ sorting = true }) { Icon(AppIcons.Folder, "Collections") }
+            }
             IconButton(onSave) { Icon(AppIcons.Save, actions.save) }
             IconButton(onShare) { Icon(actions.shareIcon, actions.share) }
             IconButton({ confirmDelete = true }) { Icon(AppIcons.Delete, "Delete") }
@@ -260,6 +289,7 @@ fun ImageScreen(
             Button(onStart, Modifier.weight(1f), contentPadding = tight) { Text("Start from this image", maxLines = 1) }
         }
     }
+    if (sorting) CollectionsDialog(item, collections) { sorting = false }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },

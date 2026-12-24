@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -41,6 +43,7 @@ import biz.qbsystems.droidthings.core.Stage
 import biz.qbsystems.droidthings.ui.AppIcons
 import biz.qbsystems.droidthings.ui.Blur
 import biz.qbsystems.droidthings.ui.BlurButton
+import biz.qbsystems.droidthings.ui.Collections
 import biz.qbsystems.droidthings.ui.CreateActions
 import biz.qbsystems.droidthings.ui.CreateScreen
 import biz.qbsystems.droidthings.ui.CreateState
@@ -225,6 +228,10 @@ class ScreensTest {
         compose.onNode(hasSetTextAction()).performTextInput("turbo")
         compose.onNodeWithText("Turbo").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextReplacement("zzz")
+        // The ending of the file name does not count.
+        compose.onNode(hasSetTextAction()).performTextReplacement("ckpt")
+        compose.onNodeWithText("Nothing found for “ckpt”").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextReplacement("zzz")
         compose.onNodeWithText("Nothing found for “zzz”").assertIsDisplayed()
     }
 
@@ -345,6 +352,52 @@ class ScreensTest {
         compose.onNodeWithText("Share settings").assertExists()
         compose.onNodeWithText("Copy settings").performClick()
         assertEquals(1, copied)
+    }
+
+    @Test fun collections() {
+        val kept = mutableMapOf<String, String?>()
+        val storage = object : TextStorage {
+            override fun read(key: String) = kept[key]
+            override fun write(key: String, value: String?) { kept[key] = value }
+        }
+        val store = CollectionStore(SettingsStore(storage))
+        var selected by mutableStateOf<String?>(null)
+        val items = listOf(item.copy(prompt = "A quiet harbour"), item.copy(id = "b", prompt = "A paper boat"))
+        show("collections", Tab.GALLERY) {
+            val all by store.all.collectAsState()
+            GalleryScreen(
+                items, { File("x") }, false, {}, {}, it,
+                collections = Collections(all, selected, { id -> selected = id }, store::toggle, store::create, store::rename, store::remove),
+            )
+        }
+        compose.onAllNodesWithContentDescription("Add to favorites")[1].performClick()
+        compose.onNodeWithText("Favorites").performClick()
+        compose.onNodeWithText("A quiet harbour").assertDoesNotExist()
+        // Robolectric never comes to rest while a dialog with a text field is open. The desktop tests type the names.
+        compose.runOnIdle { store.create("Boats", "b") }
+        compose.onNodeWithText("A paper boat").performClick()
+        compose.onNodeWithText("Collections").assertExists()
+        shoot("collections-open")
+        compose.onNodeWithText("Boats").performClick()
+        compose.onNodeWithText("A paper boat").assertExists()
+        compose.onNodeWithText("A quiet harbour").assertDoesNotExist()
+        compose.runOnIdle { store.rename(selected!!, "Ships") }
+        compose.onNodeWithText("Ships").assertExists()
+
+        // They survive a restart, and a deleted image leaves them.
+        val again = CollectionStore(SettingsStore(storage))
+        assertEquals(listOf("Favorites" to setOf("b"), "Ships" to setOf("b")), again.all.value.map { it.name to it.items })
+        again.forget("b")
+        assertEquals(listOf(emptySet<String>(), emptySet()), again.all.value.map { it.items })
+        again.remove(ImageCollection.FAVORITES)
+        assertEquals(2, again.all.value.size)
+
+        compose.onNodeWithContentDescription("Change this collection").performClick()
+        compose.onNodeWithText("Delete collection").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        assertEquals(null, selected)
+        compose.onNodeWithText("A quiet harbour").assertExists()
+        assertEquals(listOf("Favorites"), store.all.value.map { it.name })
     }
 
     @Test fun settingsMenu() {
