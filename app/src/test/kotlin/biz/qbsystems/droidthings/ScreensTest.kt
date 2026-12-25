@@ -170,6 +170,46 @@ class ScreensTest {
         assertEquals("a", chosen)
     }
 
+    @Test fun copyPrompts() {
+        var state by mutableStateOf(draft)
+        val copied = mutableListOf<String>()
+        show("create-negative", Tab.CREATE) {
+            CreateScreen(CreateState(state, connected, catalog), CreateActions(edit = { change -> state = change(state) }, copyText = copied::add), it)
+        }
+        // In sight without opening the settings.
+        compose.onNodeWithText("Negative prompt").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Copy negative prompt").assertIsNotEnabled()
+        state = state.copy(negativePrompt = "blurry, low quality")
+        compose.onNodeWithContentDescription("Copy prompt").performClick()
+        compose.onNodeWithContentDescription("Copy negative prompt").performClick()
+        shoot("create-negative")
+        assertEquals(listOf(draft.prompt, "blurry, low quality"), copied)
+    }
+
+    @Test fun copyFromGallery() {
+        val copied = mutableListOf<String>()
+        val negative = item.copy(negativePrompt = "blurry, low quality, watermark, text, extra fingers, bad anatomy, jpeg artifacts")
+        var whole by mutableStateOf(false)
+        show("gallery-negative", Tab.GALLERY) {
+            if (whole) ImageScreen(
+                negative, File("x"), ImageActions("Save to Photos", "Share", AppIcons.Share, "Share report"), {}, {}, {}, {}, {}, {},
+                onCopyText = copied::add,
+            ) else GalleryScreen(listOf(negative), { File("x") }, false, {}, {}, it, onCopyText = copied::add)
+        }
+        compose.onNodeWithContentDescription("Copy prompt").assertDoesNotExist()
+        compose.onNodeWithText(draft.prompt).performClick()
+        shoot("gallery-negative")
+        for (screen in 1..2) {
+            compose.onNodeWithText("Negative: ${negative.negativePrompt}").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Copy prompt").performClick()
+            compose.onNodeWithContentDescription("Copy negative prompt").performClick()
+            whole = true
+            compose.waitForIdle()
+        }
+        shoot("image-negative")
+        assertEquals(listOf(negative.prompt, negative.negativePrompt, negative.prompt, negative.negativePrompt), copied)
+    }
+
     @Test fun lightTheme() = show("create-light", Tab.CREATE, dark = false) {
         CreateScreen(CreateState(draft, connected, catalog), CreateActions(), it)
     }

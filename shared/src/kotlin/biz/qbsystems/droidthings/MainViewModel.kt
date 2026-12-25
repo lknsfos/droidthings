@@ -152,7 +152,7 @@ class MainViewModel(private val app: Services) : ViewModel() {
         if (item.source != null && source == null) messageState.value = "The source image is no longer kept. Choose it again."
     }
 
-    fun copySettings(text: String) = tell { platform.copyText(text) }
+    fun copyText(text: String) = tell { platform.copyText(text) }
 
     fun pasteSettings() = tell {
         val text = platform.pasteText()

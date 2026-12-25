@@ -70,14 +70,6 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
     var pickLora by rememberSaveable { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
-            value = state.draft.negativePrompt,
-            onValueChange = { text -> actions.edit { it.copy(negativePrompt = text) } },
-            label = { Text("Negative prompt") },
-            maxLines = 5,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth(),
-        )
         ValueSlider("Steps", config.steps.toFloat(), 1f..60f, 1f) { v -> actions.editConfig { it.copy(steps = v.roundToInt()) } }
         ValueSlider("Text guidance", config.guidanceScale, 0f..20f, 0.1f) { v -> actions.editConfig { it.copy(guidanceScale = v) } }
         ValueSlider("Shift", config.shift, 0.1f..12f, 0.1f) { v -> actions.editConfig { it.copy(shift = v) } }

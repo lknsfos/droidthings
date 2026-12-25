@@ -144,7 +144,8 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             browse = viewModel::checkServer,
                             generate = onGenerate,
                             pasteSettings = viewModel::pasteSettings,
-                            copySettings = { viewModel.copySettings(draft.settings()) },
+                            copySettings = { viewModel.copyText(draft.settings()) },
+                            copyText = viewModel::copyText,
                             shareSettings = platform.shareText?.let { share -> { share(draft.settings()) } },
                             imagePickers = pickers + ImagePicker("From the DroidThings gallery", AppIcons.Grid) { choosing = true },
                             sourceFile = viewModel.sources::file,
@@ -162,8 +163,9 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                     Tab.GALLERY -> GalleryScreen(
                         items, viewModel.gallery::file, asGrid, viewModel::showGalleryAsGrid, { openId = it.id }, full,
                         onReuse = ::reuse, onStart = ::startFrom, loraName = ::loraName, collections = collections,
-                        onCopySettings = { viewModel.copySettings(it.settings()) },
+                        onCopySettings = { viewModel.copyText(it.settings()) },
                         onShareSettings = platform.shareText?.let { share -> { share(it.settings()) } },
+                        onCopyText = viewModel::copyText,
                     )
                     Tab.SERVER -> ServerScreen(address, connection, viewModel::connect, form, platform::discoverServers) {
                         crash?.let { CrashCard(platform.actions.shareReport, { viewModel.shareReport(it) }, viewModel::dismissCrash) }
@@ -183,6 +185,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                     modifier = Modifier.safeDrawingPadding(),
                     loraName = ::loraName,
                     collections = collections,
+                    onCopyText = viewModel::copyText,
                     onCancel = { choosing = false },
                 )
             }
@@ -204,8 +207,9 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                 },
                 loraName = ::loraName,
                 collections = collections,
-                onCopySettings = { viewModel.copySettings(open.settings()) },
+                onCopySettings = { viewModel.copyText(open.settings()) },
                 onShareSettings = platform.shareText?.let { share -> { share(open.settings()) } },
+                onCopyText = viewModel::copyText,
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))

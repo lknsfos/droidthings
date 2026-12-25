@@ -77,6 +77,7 @@ fun GalleryScreen(
     loraName: (String) -> String = ::readableFile, onCopySettings: (GalleryItem) -> Unit = {},
     /** Null where text can only be copied. */
     onShareSettings: ((GalleryItem) -> Unit)? = null,
+    onCopyText: (String) -> Unit = {},
     collections: Collections = Collections(),
     /** Set when an image is being chosen for the Create screen. */
     onCancel: (() -> Unit)? = null,
@@ -125,6 +126,7 @@ fun GalleryScreen(
                     items(shown, key = { it.id }) { item ->
                         GalleryRow(
                             item, file(item), item.id == expanded, loraName, { expanded = if (expanded == item.id) null else item.id },
+                            onCopyText = onCopyText,
                             mark = { if (onCancel == null && collections.all.isNotEmpty()) FavoriteButton(item, collections) },
                         ) {
                             if (onCancel == null) {
@@ -161,7 +163,7 @@ private fun Thumbnail(item: GalleryItem, file: File, modifier: Modifier) = Pictu
 @Composable
 private fun GalleryRow(
     item: GalleryItem, file: File, expanded: Boolean, loraName: (String) -> String, onToggle: () -> Unit,
-    mark: @Composable () -> Unit, actions: @Composable () -> Unit,
+    onCopyText: (String) -> Unit, mark: @Composable () -> Unit, actions: @Composable () -> Unit,
 ) = Column(
     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onToggle),
 ) {
@@ -172,13 +174,14 @@ private fun GalleryRow(
             item.prompt, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             maxLines = if (expanded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
         )
+        if (expanded && item.prompt.isNotBlank()) CopyButton("Copy prompt") { onCopyText(item.prompt) }
         mark()
     }
     if (expanded) {
+        if (item.negativePrompt.isNotBlank()) NegativePrompt(item, onCopyText, Modifier.padding(start = 36.dp))
         Column(Modifier.padding(start = 36.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val config = item.config
             for (line in listOfNotNull(
-                item.negativePrompt.takeIf { it.isNotBlank() }?.let { "Negative: $it" },
                 item.modelName,
                 config.loraLine(loraName),
                 "${item.width} × ${item.height} · ${config.steps} steps · guidance ${config.guidanceScale.short()}",
@@ -198,6 +201,16 @@ private fun GalleryRow(
 private fun RowAction(label: String, onClick: () -> Unit) =
     TextButton(onClick, contentPadding = PaddingValues(0.dp)) { Text(label) }
 
+@Composable
+private fun NegativePrompt(item: GalleryItem, onCopyText: (String) -> Unit, modifier: Modifier = Modifier) =
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Negative: ${item.negativePrompt}", Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        CopyButton("Copy negative prompt") { onCopyText(item.negativePrompt) }
+    }
+
 /** Every LoRA with its weight, or null without any. */
 private fun GenerationConfig.loraLine(name: (String) -> String) =
     loras.takeIf { it.isNotEmpty() }?.joinToString(prefix = "LoRA: ") { "${name(it.file)} (${it.weight.short()})" }
@@ -210,6 +223,7 @@ fun ImageScreen(
     item: GalleryItem, file: File, actions: ImageActions, onClose: () -> Unit, onSave: () -> Unit, onShare: () -> Unit,
     onReuse: () -> Unit, onStart: () -> Unit, onDelete: () -> Unit, loraName: (String) -> String = ::readableFile,
     onCopySettings: () -> Unit = {}, onShareSettings: (() -> Unit)? = null, collections: Collections = Collections(),
+    onCopyText: (String) -> Unit = {},
 ) = Surface(Modifier.fillMaxSize()) {
     var sorting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -260,7 +274,11 @@ fun ImageScreen(
         Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
             SelectionContainer {
                 Column {
-                    Text(item.prompt, style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.prompt, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        if (item.prompt.isNotBlank()) CopyButton("Copy prompt") { onCopyText(item.prompt) }
+                    }
+                    if (item.negativePrompt.isNotBlank()) NegativePrompt(item, onCopyText)
                     Text(
                         "${item.modelName} · ${item.width} × ${item.height} · ${item.config.steps} steps · " +
                             "guidance ${item.config.guidanceScale.short()} · ${Sampler.of(item.config.sampler).label} · seed ${item.seed}" +

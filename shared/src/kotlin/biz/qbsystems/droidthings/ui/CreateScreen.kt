@@ -91,6 +91,7 @@ class CreateActions(
     val generate: () -> Unit = {},
     val pasteSettings: () -> Unit = {},
     val copySettings: () -> Unit = {},
+    val copyText: (String) -> Unit = {},
     /** Null where text can only be copied. */
     val shareSettings: (() -> Unit)? = null,
     val imagePickers: List<ImagePicker> = emptyList(),
@@ -112,16 +113,13 @@ fun CreateScreen(state: CreateState, actions: CreateActions, modifier: Modifier 
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             ConnectionRow(state, actions)
-            OutlinedTextField(
-                value = state.draft.prompt,
-                onValueChange = { text -> actions.edit { it.copy(prompt = text) } },
-                label = { Text("Describe the image") },
-                minLines = 5,
-                maxLines = 12,
-                shape = MaterialTheme.shapes.medium,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            PromptField(
+                state.draft.prompt, "Describe the image", "Copy prompt", 5..12, actions.copyText,
+                KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            ) { text -> actions.edit { it.copy(prompt = text) } }
+            PromptField(
+                state.draft.negativePrompt, "Negative prompt", "Copy negative prompt", 2..6, actions.copyText,
+            ) { text -> actions.edit { it.copy(negativePrompt = text) } }
             SourceSection(state, actions)
             ModelRow(state, actions) {
                 actions.browse()
@@ -164,6 +162,26 @@ fun CreateScreen(state: CreateState, actions: CreateActions, modifier: Modifier 
         )
     }
 }
+
+@Composable
+private fun PromptField(
+    text: String, label: String, copyLabel: String, lines: IntRange, onCopy: (String) -> Unit,
+    keyboard: KeyboardOptions = KeyboardOptions.Default, onChange: (String) -> Unit,
+) = OutlinedTextField(
+    value = text,
+    onValueChange = onChange,
+    label = { Text(label) },
+    trailingIcon = { CopyButton(copyLabel, enabled = text.isNotBlank()) { onCopy(text) } },
+    minLines = lines.first,
+    maxLines = lines.last,
+    shape = MaterialTheme.shapes.medium,
+    keyboardOptions = keyboard,
+    modifier = Modifier.fillMaxWidth(),
+)
+
+@Composable
+internal fun CopyButton(label: String, enabled: Boolean = true, onClick: () -> Unit) =
+    IconButton(onClick, enabled = enabled) { Icon(AppIcons.Copy, label, Modifier.size(20.dp)) }
 
 private fun GenerationConfig.summary() =
     listOfNotNull(
