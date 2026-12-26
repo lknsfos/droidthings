@@ -73,8 +73,13 @@ data class CreateState(
     val waiting: Int = 0,
     /** The system may stop jobs in the background, and the person can change that. */
     val backgroundLimited: Boolean = false,
+    /** Trigger words that the person typed, by the file of the LoRA. */
+    val typedTriggerWords: Map<String, String> = emptyMap(),
 ) {
     val model: ModelInfo? get() = catalog.models.find { it.file == draft.config.model }
+
+    fun triggerWords(lora: String): String =
+        typedTriggerWords[lora] ?: catalog.loras.find { it.file == lora }?.triggerWords.orEmpty()
 
     /** A job may be added while the Mac is out of reach. It then waits in the queue. */
     val canGenerate get() = hasServer && draft.isReady
@@ -88,6 +93,8 @@ class CreateActions(
     val typeModel: (String) -> Unit = {},
     /** A list of models or LoRAs is about to open. */
     val browse: () -> Unit = {},
+    /** Remembers the trigger words of the LoRA with this file. */
+    val setTriggerWords: (String, String) -> Unit = { _, _ -> },
     val generate: () -> Unit = {},
     val pasteSettings: () -> Unit = {},
     val copySettings: () -> Unit = {},

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,7 +58,9 @@ import biz.qbsystems.droidthings.core.LoraSetting
 import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.Sampler
 import biz.qbsystems.droidthings.core.architectureName
+import biz.qbsystems.droidthings.hasTriggerWords
 import biz.qbsystems.droidthings.readableFile
+import biz.qbsystems.droidthings.withTriggerWords
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -67,6 +73,7 @@ internal fun Float.percent(): String = "${(this * 100).roundToInt()}%"
 @Composable
 fun SettingsPanel(state: CreateState, actions: CreateActions) {
     val config = state.draft.config
+    val focus = LocalFocusManager.current
     var pickLora by rememberSaveable { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -85,6 +92,14 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
                 onWeight = { v ->
                     actions.editConfig { c -> c.copy(loras = c.loras.map { if (it.file == lora.file) it.copy(weight = v) else it }) }
                 },
+                triggerWords = state.triggerWords(lora.file),
+                prompt = state.draft.prompt,
+                onInsert = { words ->
+                    // A focused prompt would scroll the page back up to show its cursor.
+                    focus.clearFocus()
+                    actions.edit { it.copy(prompt = it.prompt.withTriggerWords(words)) }
+                },
+                onTriggerWords = { actions.setTriggerWords(lora.file, it) },
                 onRemove = { actions.editConfig { c -> c.copy(loras = c.loras.filterNot { it.file == lora.file }) } },
             )
         }
@@ -118,6 +133,7 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
             architecture = architectureName(state.model?.version),
             matching = matching.filter { lora -> config.loras.none { it.file == lora.file } },
             others = others,
+            triggerWords = state::triggerWords,
             onSelect = { lora ->
                 actions.editConfig { it.copy(loras = it.loras + LoraSetting(lora.file, lora.weight)) }
                 pickLora = false
@@ -176,16 +192,53 @@ private fun SamplerRow(selected: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun LoraRow(name: String, weight: Float, onWeight: (Float) -> Unit, onRemove: () -> Unit) = Surface(
+internal fun LoraRow(
+    name: String, weight: Float, triggerWords: String, prompt: String, onWeight: (Float) -> Unit,
+    onInsert: (String) -> Unit, onTriggerWords: (String) -> Unit, onRemove: () -> Unit,
+) = Surface(
     color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium,
 ) {
+    var typing by rememberSaveable { mutableStateOf(false) }
+    if (typing) TriggerWordsDialog(name, triggerWords, { typing = false }) {
+        onTriggerWords(it)
+        typing = false
+    }
     Column(Modifier.padding(start = 16.dp, end = 4.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             IconButton(onRemove) { Icon(AppIcons.Close, "Remove $name", Modifier.size(18.dp)) }
         }
         Column(Modifier.padding(end = 12.dp)) { ValueSlider("Weight", weight, -1.5f..2.5f, 0.05f, onChange = onWeight) }
+        if (triggerWords.isEmpty()) TextButton({ typing = true }, Modifier.offset(x = (-12).dp)) { Text("Set trigger words") }
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).clip(MaterialTheme.shapes.small)
+                    .clickable(onClickLabel = "Change the trigger words") { typing = true }.padding(vertical = 6.dp),
+            ) {
+                Text("Trigger words", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(triggerWords, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            }
+            val there = prompt.hasTriggerWords(triggerWords)
+            TextButton({ onInsert(triggerWords) }, enabled = !there) { Text(if (there) "In the prompt" else "Add to prompt") }
+        }
     }
+}
+
+@Composable
+private fun TriggerWordsDialog(lora: String, words: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(words) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Trigger words") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("The page where you found $lora usually names them. Separate several with commas.")
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Trigger words") }, shape = MaterialTheme.shapes.medium)
+            }
+        },
+        confirmButton = { TextButton({ onSave(text) }) { Text("Save") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -205,17 +258,19 @@ fun ModelSheet(models: List<ModelInfo>, selected: String, onSelect: (ModelInfo) 
 fun LoraSheet(
     architecture: String, matching: List<LoraInfo>, others: List<LoraInfo>,
     onSelect: (LoraInfo) -> Unit, onDismiss: () -> Unit, expanded: Boolean = false,
+    triggerWords: (String) -> String = { "" },
 ) {
     var search by rememberSaveable { mutableStateOf("") }
     PickerSheet("LoRAs", search, { search = it }, matching.size + others.size > 8, onDismiss) {
-        loraRows(architecture, matching, others, search, expanded, onSelect)
+        loraRows(architecture, matching, others, search, expanded, triggerWords, onSelect)
     }
 }
 
 private fun LazyListScope.loraRows(
     architecture: String, matching: List<LoraInfo>, others: List<LoraInfo>, search: String,
-    expanded: Boolean, onSelect: (LoraInfo) -> Unit,
+    expanded: Boolean, triggerWords: (String) -> String, onSelect: (LoraInfo) -> Unit,
 ) {
+    fun detail(lora: LoraInfo) = triggerWords(lora.file).let { if (it.isEmpty()) lora.file else "${lora.file}\nTrigger words: $it" }
     fun List<LoraInfo>.found() = filter { matches(it.name, it.file, search) }
     val found = matching.found()
     val foundOthers = others.found()
@@ -227,7 +282,7 @@ private fun LazyListScope.loraRows(
     if (!searching || found.isNotEmpty()) {
         item { PickerHeader(if (matching.isEmpty()) "No LoRAs for $architecture" else "For $architecture") }
     }
-    items(found, key = { it.file }) { PickerRow(it.name, it.file, false) { onSelect(it) } }
+    items(found, key = { it.file }) { PickerRow(it.name, detail(it), false) { onSelect(it) } }
     if (foundOthers.isNotEmpty()) item {
         var open by rememberSaveable { mutableStateOf(expanded) }
         Column {
@@ -238,7 +293,7 @@ private fun LazyListScope.loraRows(
             if (open || searching) {
                 for ((version, loras) in foundOthers.groupBy { it.version }.toSortedMap(compareBy { architectureName(it) })) {
                     PickerHeader(architectureName(version))
-                    for (lora in loras) PickerRow(lora.name, lora.file, false) { onSelect(lora) }
+                    for (lora in loras) PickerRow(lora.name, detail(lora), false) { onSelect(lora) }
                 }
             }
         }

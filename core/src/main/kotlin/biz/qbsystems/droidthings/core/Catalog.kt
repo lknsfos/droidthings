@@ -34,6 +34,8 @@ data class LoraInfo(
     val file: String, val name: String, val version: String?, val weight: Float,
     /** Turns a plain model into one that edits. */
     val edits: Boolean = false,
+    /** Words that wake the LoRA up when they are in the prompt. Often the Mac knows none. */
+    val triggerWords: String = "",
 )
 
 /** What the server has on disk. Empty when "Model Browsing" is off in Draw Things. */
@@ -64,7 +66,7 @@ data class Catalog(
             loras = entries(loras).mapNotNull { item ->
                 val file = item.text("file") ?: return@mapNotNull null
                 val weight = ((item["weight"] as? JsonObject)?.get("value") as? JsonPrimitive)?.floatOrNull
-                LoraInfo(file, item.text("name") ?: file, item.text("version"), weight ?: 0.6f, item.text("modifier") in EDITING)
+                LoraInfo(file, item.text("name") ?: file, item.text("version"), weight ?: 0.6f, item.text("modifier") in EDITING, item.text("prefix")?.trim().orEmpty())
             }.distinctBy { it.file }.sortedBy { it.name.lowercase() },
             files = files.toSet(),
         )

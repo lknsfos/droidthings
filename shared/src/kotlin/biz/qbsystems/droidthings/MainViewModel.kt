@@ -54,6 +54,11 @@ class MainViewModel(private val app: Services) : ViewModel() {
     private val backgroundHintState = MutableStateFlow(!app.settings.backgroundHintClosed)
     val backgroundHint = backgroundHintState.asStateFlow()
 
+    private val triggerWordsState = MutableStateFlow(app.settings.triggerWords)
+
+    /** Trigger words typed here, by the file of the LoRA. They count more than those from the Mac. */
+    val triggerWords = triggerWordsState.asStateFlow()
+
     private val crashState = MutableStateFlow(app.crashes.read())
     val crash = crashState.asStateFlow()
 
@@ -113,6 +118,12 @@ class MainViewModel(private val app: Services) : ViewModel() {
     fun editConfig(change: (GenerationConfig) -> GenerationConfig) {
         draftState.update { it.copy(config = change(it.config)) }
         app.settings.saveModelConfig(draftState.value.config)
+    }
+
+    /** Without words, those from the Mac count again. */
+    fun setTriggerWords(lora: String, words: String) {
+        triggerWordsState.update { if (words.isBlank()) it - lora else it + (lora to words.trim()) }
+        app.settings.triggerWords = triggerWordsState.value
     }
 
     /** Brings back what was last used with this model, or its recommended settings. */

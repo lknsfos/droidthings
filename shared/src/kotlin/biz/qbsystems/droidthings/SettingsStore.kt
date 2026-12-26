@@ -80,6 +80,11 @@ class SettingsStore(private val storage: TextStorage) {
         get() = read("queuePreview") ?: false
         set(value) = write("queuePreview", value)
 
+    /** Trigger words that the person typed, by the file of the LoRA. */
+    var triggerWords: Map<String, String>
+        get() = read("triggerWords") ?: emptyMap()
+        set(value) = write("triggerWords", value)
+
     /** The settings last used with each model. */
     fun modelConfig(file: String): GenerationConfig? = read("model:$file")
 

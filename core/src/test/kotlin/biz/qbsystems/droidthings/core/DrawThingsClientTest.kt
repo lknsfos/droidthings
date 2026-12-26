@@ -68,6 +68,7 @@ class DrawThingsClientTest {
         assertEquals(1024, info.catalog.models[0].defaultSize)
         assertEquals("sdxl_base_v0.9", info.catalog.models[0].version)
         assertEquals(0.8f, info.catalog.loras.single().weight)
+        assertEquals("ink style", info.catalog.loras.single().triggerWords)
     }
 
     @Test fun `works without TLS`() = runBlocking {
@@ -215,7 +216,7 @@ class DrawThingsClientTest {
             else reply.setMessage("HELLO").addFiles("a.ckpt").setOverride(
                 MetadataOverride.newBuilder()
                     .setModels(ByteString.copyFromUtf8("""[{"name":"Zeta","file":"z.ckpt","version":"v1","default_scale":8},{"name":"Alpha","file":"a.ckpt","version":"sdxl_base_v0.9","default_scale":16,"modifier":"kontext","mmdit":{"x":1}}]"""))
-                    .setLoras(ByteString.copyFromUtf8("""[{"name":"L","file":"l.ckpt","version":"v1","modifier":"editing","weight":{"value":0.8,"lower_bound":-1,"upper_bound":2}}]""")),
+                    .setLoras(ByteString.copyFromUtf8("""[{"name":"L","file":"l.ckpt","version":"v1","prefix":"ink style ","modifier":"editing","weight":{"value":0.8,"lower_bound":-1,"upper_bound":2}}]""")),
             )
             observer.onNext(reply.build())
             observer.onCompleted()

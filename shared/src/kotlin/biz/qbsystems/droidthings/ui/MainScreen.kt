@@ -70,6 +70,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
     val asGrid by viewModel.galleryAsGrid.collectAsStateWithLifecycle()
     val blur by viewModel.blurImages.collectAsStateWithLifecycle()
     val queuePreview by viewModel.queuePreview.collectAsStateWithLifecycle()
+    val triggerWords by viewModel.triggerWords.collectAsStateWithLifecycle()
     val crash by viewModel.crash.collectAsStateWithLifecycle()
     val items by viewModel.gallery.items.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -134,6 +135,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             running = running,
                             waiting = queue.count { it.error == null && it.id != running?.id },
                             backgroundLimited = backgroundHint && allowBackground != null,
+                            typedTriggerWords = triggerWords,
                         ),
                         actions = CreateActions(
                             edit = viewModel::edit,
@@ -142,6 +144,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             resetModel = viewModel::resetModel,
                             typeModel = viewModel::typeModel,
                             browse = viewModel::checkServer,
+                            setTriggerWords = viewModel::setTriggerWords,
                             generate = onGenerate,
                             pasteSettings = viewModel::pasteSettings,
                             copySettings = { viewModel.copyText(draft.settings()) },

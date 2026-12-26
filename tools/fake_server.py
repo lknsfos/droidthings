@@ -28,7 +28,8 @@ MODELS = [
     {"name": "Qwen Image Edit 2511 (6-bit)", "file": "qwen_image_edit_2511_q6p.ckpt", "version": "qwen_image", "default_scale": 16,
      "modifier": "qwenimage_edit_2511"},
 ]
-LORAS = [{"name": name, "file": name.lower().replace(" ", "_") + "_lora_f16.ckpt", "version": version, "prefix": ""}
+LORAS = [{"name": name, "file": name.lower().replace(" ", "_") + "_lora_f16.ckpt", "version": version,
+          "prefix": "inkwash style, sumi-e " if name == "Ink Wash" else ""}
          for version, names in {
              "z_image": ["Ink Wash", "Film Grain", "Soft Light", "Paper Cut", "Neon", "Watercolour", "Pencil", "Clay", "Pixel Art", "Fog"],
              "sdxl_base_v0.9": ["Offset Noise", "Old Photo"],
