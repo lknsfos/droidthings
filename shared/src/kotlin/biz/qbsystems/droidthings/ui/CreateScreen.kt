@@ -248,6 +248,7 @@ private fun SourceSection(state: CreateState, actions: CreateActions) = Column(v
     val source = state.draft.source
     var menu by remember { mutableStateOf(false) }
     var show by rememberSaveable { mutableStateOf(false) }
+    var paint by rememberSaveable { mutableStateOf(false) }
     Surface(
         onClick = { menu = true },
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -266,7 +267,7 @@ private fun SourceSection(state: CreateState, actions: CreateActions) = Column(v
                 )
             }
             if (source == null) Icon(AppIcons.Expand, null, Modifier.size(20.dp))
-            else IconButton({ actions.edit { it.copy(source = null, strength = null) } }) {
+            else IconButton({ actions.edit { it.startingFrom(null).copy(strength = null) } }) {
                 Icon(AppIcons.Close, "Remove the source image", Modifier.size(20.dp))
             }
             DropdownMenu(menu, { menu = false }) {
@@ -299,10 +300,15 @@ private fun SourceSection(state: CreateState, actions: CreateActions) = Column(v
         "How much to change", state.draft.strengthFor(edits), 0.05f..1f, 0.05f, { if (known) it.percent() else "Automatic" },
     ) { v -> actions.edit { it.copy(strength = v) } }
     Text(
-        if (edits) "This model edits images. Leave this at 100% and describe the change, such as “make it winter”."
+        if (state.draft.mask.isNotEmpty()) "At 100% the prompt decides what the painted area becomes. Lower keeps more of what was there. The rest stays as it is."
+        else if (edits) "This model edits images. Leave this at 100% and describe the change, such as “make it winter”."
         else "Low stays close to the image, high follows the prompt. At 100% the image is not used.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    MaskRow(state.draft.mask.isNotEmpty(), { paint = true }) { actions.edit { it.copy(mask = emptyList()) } }
+    if (paint) MaskEditor(
+        actions.sourceFile(source), source, state.draft.config, state.draft.mask, { mask -> actions.edit { it.copy(mask = mask) } },
+    ) { paint = false }
     if (show) {
         val config = state.draft.config
         AlertDialog(
@@ -320,6 +326,26 @@ private fun SourceSection(state: CreateState, actions: CreateActions) = Column(v
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun MaskRow(painted: Boolean, onPaint: () -> Unit, onClear: () -> Unit) = Surface(
+    onClick = onPaint,
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    shape = MaterialTheme.shapes.medium,
+    modifier = Modifier.fillMaxWidth(),
+) {
+    Row(
+        Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = if (painted) 4.dp else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Area to change", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (painted) "Only what you painted" else "The whole image. Tap to paint a part", style = MaterialTheme.typography.bodyLarge)
+        }
+        if (painted) IconButton(onClear) { Icon(AppIcons.Close, "Change the whole image", Modifier.size(20.dp)) }
+        else Icon(AppIcons.Brush, null, Modifier.size(20.dp))
     }
 }
 

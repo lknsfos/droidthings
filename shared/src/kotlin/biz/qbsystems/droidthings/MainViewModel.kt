@@ -156,7 +156,7 @@ class MainViewModel(private val app: Services) : ViewModel() {
         draftState.update {
             it.copy(
                 prompt = item.prompt, negativePrompt = item.negativePrompt, config = item.config, seed = item.seed, count = 1,
-                source = source, strength = item.strength,
+                source = source, strength = item.strength, mask = if (source == null) emptyList() else item.mask,
             )
         }
         app.settings.saveModelConfig(item.config)
@@ -208,7 +208,7 @@ class MainViewModel(private val app: Services) : ViewModel() {
         viewModelScope.launch {
             try {
                 val source = sources.add(picked)
-                edit { it.copy(source = source) }
+                edit { it.startingFrom(source) }
                 editConfig { it.fitting(source) }
             } catch (_: IOException) {
                 messageState.value = "This image can't be opened"

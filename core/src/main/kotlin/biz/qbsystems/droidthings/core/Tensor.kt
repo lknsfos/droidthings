@@ -17,9 +17,13 @@ class Tensor(val width: Int, val height: Int, val channels: Int, val values: Flo
         private const val CODEC_NONE = 0
         private const val CODEC_FPZIP = 0xf7217
         private const val MEMORY_CPU = 1
+        private const val FORMAT_NCHW = 1
         private const val FORMAT_NHWC = 2
+        private const val TYPE_UINT8 = 0x01000
         private const val TYPE_FLOAT32 = 0x04000
         private const val TYPE_FLOAT16 = 0x20000
+        private const val MASK_DRAW: Byte = 2
+        private const val MASK_KEEP: Byte = 3
         private const val MAX_VALUES = 64 * 1024 * 1024
 
         fun parse(bytes: ByteArray): Tensor {
@@ -60,6 +64,15 @@ class Tensor(val width: Int, val height: Int, val channels: Int, val values: Flo
                 buffer.putShort(HALF_OF_BYTE[(pixel shr 8) and 0xff])
                 buffer.putShort(HALF_OF_BYTE[pixel and 0xff])
             }
+            return buffer.array()
+        }
+
+        /** A mask as Draw Things reads it: height by width bytes, 2 for what is drawn anew and 3 for what stays. */
+        fun encodeMask(mask: Mask): ByteArray {
+            val buffer = ByteBuffer.allocate(HEADER + mask.painted.size).order(ByteOrder.LITTLE_ENDIAN)
+            intArrayOf(CODEC_NONE, MEMORY_CPU, FORMAT_NCHW, TYPE_UINT8, 0, mask.height, mask.width).forEach(buffer::putInt)
+            buffer.position(HEADER)
+            for (painted in mask.painted) buffer.put(if (painted) MASK_DRAW else MASK_KEEP)
             return buffer.array()
         }
 

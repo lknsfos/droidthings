@@ -134,18 +134,22 @@ class DrawThingsClient(
 
     /**
      * Runs one generation. Cancelling the collector cancels it on the server too.
-     * The [source] must have the width and height of the [config], or Draw Things stops working.
+     * The [source] and the [mask] must have the width and height of the [config], or Draw Things stops working.
+     * With a mask, only the painted part of the source is drawn anew.
      */
     fun generate(
         config: GenerationConfig, seed: Long, prompt: String, negativePrompt: String, modelVersion: String?,
-        source: PixelImage? = null, strength: Float = 1f,
+        source: PixelImage? = null, strength: Float = 1f, mask: Mask? = null,
     ): Flow<GenerationEvent> = flow {
         require(source == null || (source.width == config.width && source.height == config.height)) {
             "The source image has the wrong size"
         }
+        require(mask == null || (source != null && mask.width == config.width && mask.height == config.height)) {
+            "The painted area has the wrong size"
+        }
         val images = mutableListOf<PixelImage>()
         var partial = ByteString.EMPTY
-        responses(config, seed, prompt, negativePrompt, source, strength).collect { response ->
+        responses(config, seed, prompt, negativePrompt, source, strength, mask).collect { response ->
             for (data in response.generatedImagesList) partial = partial.concat(data)
             if (response.generatedImagesCount > 0) {
                 if (response.chunkState == ChunkState.LAST_CHUNK) {
@@ -192,21 +196,26 @@ class DrawThingsClient(
 
     private fun responses(
         config: GenerationConfig, seed: Long, prompt: String, negativePrompt: String, source: PixelImage?, strength: Float,
+        mask: Mask?,
     ): Flow<ImageGenerationResponse> = callbackFlow {
         val request = ImageGenerationRequest.newBuilder()
             .setScaleFactor(1)
             .setPrompt(prompt)
             .setNegativePrompt(negativePrompt)
-            .setConfiguration(ByteString.copyFrom(config.toFlatBuffer(seed, if (source == null) 1f else strength)))
+            .setConfiguration(
+                ByteString.copyFrom((if (mask == null) config else config.keepingTheRest()).toFlatBuffer(seed, if (source == null) 1f else strength)),
+            )
             .setUser(clientName)
             .setDevice(if (device == ClientDevice.PHONE) DeviceType.PHONE else DeviceType.LAPTOP)
             .setChunked(true)
         if (address.secret.isNotEmpty()) request.sharedSecret = address.secret
-        if (source != null) {
-            val data = Tensor.encodeImage(source)
-            request.image = ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(data))
+        /** Adds the data and returns its hash, by which the request refers to it. */
+        fun attach(data: ByteArray): ByteString {
             request.addContents(ByteString.copyFrom(data))
+            return ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(data))
         }
+        if (source != null) request.image = attach(Tensor.encodeImage(source))
+        if (mask != null) request.mask = attach(Tensor.encodeMask(mask))
 
         val lastNews = AtomicLong(System.nanoTime())
         var call: ClientCallStreamObserver<ImageGenerationRequest>? = null

@@ -54,6 +54,18 @@ def source_image(request):
     return np.frombuffer(data, np.float16, offset=68).reshape(height, width, channels).astype(np.float32)
 
 
+def source_mask(request):
+    """True where the source image is to change, or None. Draw Things reads the low 3 bits: 2 is drawn anew, 3 stays."""
+    if not request.HasField("mask"):
+        return None
+    data = {hashlib.sha256(c).digest(): c for c in request.contents}[request.mask]
+    codec, _, layout, kind, _, height, width, rest = struct.unpack_from("<I7i", data)
+    assert (codec, layout, kind, rest) == (0, 1, 0x1000, 0), (codec, layout, kind, rest)
+    mask = np.frombuffer(data, np.uint8, offset=68).reshape(height, width)
+    assert set(np.unique(mask)) <= {2, 3}
+    return mask == 2
+
+
 class Service(rpc.ImageGenerationServiceServicer):
     def __init__(self, args):
         self.args = args
@@ -87,6 +99,10 @@ class Service(rpc.ImageGenerationServiceServicer):
             print(f"  from an image {source.shape}, strength {strength:.2f}, values {source.min():.2f} to {source.max():.2f}", flush=True)
             assert source.shape == (height, width, 3)
             steps = max(1, int(np.ceil(steps * strength - 0.001)))
+        mask = source_mask(request)
+        if mask is not None:
+            assert mask.shape == (height, width)
+            print(f"  only a painted area, {mask.mean():.1%} of the image", flush=True)
         context.add_callback(lambda: print("Call ended", flush=True))
         sign = pb.ImageGenerationSignpostProto
         yield pb.ImageGenerationResponse(currentSignpost=sign(textEncoded=sign.TextEncoded()))
@@ -101,6 +117,8 @@ class Service(rpc.ImageGenerationServiceServicer):
         image = picture(width, height, seed)
         if source is not None:
             image = source + (image - source) * min(strength, 0.6)
+            if mask is not None:
+                image = np.where(mask[..., None], image, source)
         data = self.tensor(image)
         yield pb.ImageGenerationResponse(downloadSize=len(data))
         size = 4 * 1024 * 1024

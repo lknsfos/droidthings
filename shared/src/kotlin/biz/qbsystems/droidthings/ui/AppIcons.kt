@@ -13,6 +13,7 @@ private const val STAR = "M12,3.8 L14.5,9.1 L20.3,9.8 L16,13.8 L17.2,19.6 L12,16
 /** Line icons on a 24 by 24 grid. */
 object AppIcons {
     val Back = icon("M15,5 L8,12 L15,19")
+    val Brush = icon("M20,4 L10.5,13.5 M9,12.5 C5.5,12 5.5,17 3,19 C7,20.5 12.5,20 11.8,15.3 Z")
     val Camera = icon("M3,8 H7.5 L9,5 H15 L16.5,8 H21 V19 H3 Z M12,10 A3.5,3.5 0 1 0 12.01,10")
     val Check = icon("M5,12.5 L10,17.5 L19,7")
     val Close = icon("M6,6 L18,18 M18,6 L6,18")

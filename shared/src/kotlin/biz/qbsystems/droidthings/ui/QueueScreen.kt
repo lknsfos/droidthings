@@ -79,7 +79,11 @@ private fun JobCard(
         val left = item.draft.count - item.done
         Text(
             "${item.modelName} · ${config.width} × ${config.height} · ${config.steps} steps" + (if (left > 1) " · $left images" else "") +
-                if (item.draft.source != null) " · from an image" else "",
+                when {
+                    item.draft.source == null -> ""
+                    item.draft.mask.isEmpty() -> " · from an image"
+                    else -> " · part of an image"
+                },
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (running != null) {

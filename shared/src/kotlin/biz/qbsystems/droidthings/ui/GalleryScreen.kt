@@ -216,7 +216,7 @@ private fun GenerationConfig.loraLine(name: (String) -> String) =
     loras.takeIf { it.isNotEmpty() }?.joinToString(prefix = "LoRA: ") { "${name(it.file)} (${it.weight.short()})" }
 
 private fun GalleryItem.sourceLine() =
-    if (source == null) null else "From an image" + strength?.let { " · change ${it.percent()}" }.orEmpty()
+    if (source == null) null else (if (mask.isEmpty()) "From an image" else "Part of an image") + strength?.let { " · change ${it.percent()}" }.orEmpty()
 
 @Composable
 fun ImageScreen(

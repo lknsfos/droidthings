@@ -1,5 +1,6 @@
 package biz.qbsystems.droidthings
 
+import biz.qbsystems.droidthings.core.BrushStroke
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.PixelImage
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,8 @@ data class GalleryItem(
     val strength: Float? = null,
     /** Milliseconds from sending the job until the image arrived. Null for images from before 0.5.0. */
     val took: Long? = null,
+    /** The part of the source image that was drawn anew. Empty is all of it. */
+    val mask: List<BrushStroke> = emptyList(),
 )
 
 /** Finished images, kept in a folder of the app as a PNG and a JSON file each. */

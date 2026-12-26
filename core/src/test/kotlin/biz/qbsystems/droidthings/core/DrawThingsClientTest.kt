@@ -102,6 +102,22 @@ class DrawThingsClientTest {
         Unit
     }
 
+    @Test fun `sends the painted area next to the source image`() = runBlocking {
+        val config = GenerationConfig(model = "m.ckpt", width = 320, height = 256)
+        val source = PixelImage(320, 256, IntArray(320 * 256))
+        val mask = Mask(320, 256, BooleanArray(320 * 256) { it < 1000 })
+        start().generate(config, 7, "a cat", "", null, source, 0.4f, mask).toList()
+        val request = checkNotNull(fake.request)
+        val contents = request.contentsList.associateBy { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toList() }
+        assertEquals(2, contents.size)
+        assertEquals(Tensor.encodeMask(mask).toList(), contents[request.mask.toByteArray().toList()]!!.toByteArray().toList())
+        assertEquals(Tensor.encodeImage(source).toList(), contents[request.image.toByteArray().toList()]!!.toByteArray().toList())
+        // Draw Things ends itself when these sizes differ.
+        assertFailsWith<IllegalArgumentException> { client!!.generate(config, 7, "", "", null, source, 1f, Mask(256, 320, BooleanArray(320 * 256))).toList() }
+        assertFailsWith<IllegalArgumentException> { client!!.generate(config, 7, "", "", null, null, 1f, mask).toList() }
+        Unit
+    }
+
     @Test fun `knows which models edit`() = runBlocking {
         val catalog = start().connect().catalog
         assertFalse(catalog.edits(GenerationConfig("z.ckpt")))

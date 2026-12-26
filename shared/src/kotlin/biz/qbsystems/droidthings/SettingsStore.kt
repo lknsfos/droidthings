@@ -1,5 +1,6 @@
 package biz.qbsystems.droidthings
 
+import biz.qbsystems.droidthings.core.BrushStroke
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ServerAddress
 import kotlinx.serialization.Serializable
@@ -19,11 +20,19 @@ data class Draft(
     val source: SourceImage? = null,
     /** How much of the source image is replaced, from 0 to 1. Null leaves the choice to [strengthFor]. */
     val strength: Float? = null,
+    /** Where the source image changes. Empty is everywhere. It is painted on the source, so it fits every size of the new image. */
+    val mask: List<BrushStroke> = emptyList(),
 ) {
+    /** Another source image needs another mask. */
+    fun startingFrom(source: SourceImage?) = copy(source = source, mask = emptyList())
+
     val isReady: Boolean get() = config.model.isNotEmpty() && prompt.isNotBlank()
 
-    /** Editing models get the source image as a reference and start from scratch. Others paint over it. */
-    fun strengthFor(edits: Boolean): Float = strength ?: if (edits) 1f else 0.6f
+    /**
+     * Editing models get the source image as a reference and start from scratch. Others paint over it.
+     * A painted area is there to be replaced, and with less it would mostly stay what it was.
+     */
+    fun strengthFor(edits: Boolean): Float = strength ?: if (edits || mask.isNotEmpty()) 1f else 0.6f
 
     /** Draw Things skips the first steps when it paints over an image. */
     val steps: Int

@@ -79,6 +79,9 @@ data class GenerationConfig(
         )
     }
 
+    /** Puts the original pixels back around a painted area. */
+    internal fun keepingTheRest() = copy(extras = JsonObject(extras + ("preserveOriginalAfterInpaint" to JsonPrimitive(true))))
+
     /** The same settings as a Draw Things JSON configuration, which [merge] reads back. */
     fun toJson(): JsonObject = buildJsonObject {
         put("model", model)

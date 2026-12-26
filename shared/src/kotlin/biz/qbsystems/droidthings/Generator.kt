@@ -1,19 +1,23 @@
 package biz.qbsystems.droidthings
 
 import androidx.compose.ui.graphics.ImageBitmap
+import biz.qbsystems.droidthings.core.Crop
 import biz.qbsystems.droidthings.core.DrawThingsException
 import biz.qbsystems.droidthings.core.GenerationEvent
+import biz.qbsystems.droidthings.core.Mask
 import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.PixelImage
 import biz.qbsystems.droidthings.core.ServerAddress
 import biz.qbsystems.droidthings.core.Stage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.IOException
 import java.time.LocalDateTime
@@ -202,6 +206,14 @@ class Generator(
             update(item.id) { it.copy(error = "The source image can't be read. Remove this job and choose the image again.") }
             return
         }
+        val mask = item.draft.source?.takeIf { item.draft.mask.isNotEmpty() }?.let {
+            withContext(Dispatchers.Default) { Mask.of(item.draft.mask, Crop(it.width, it.height, config.width, config.height)) }
+        }
+        // Sent without a mask, the whole image would change.
+        if (mask?.isEmpty == true) {
+            update(item.id) { it.copy(error = "The painted area is outside the new image. Remove this job and paint it again, or choose another shape.") }
+            return
+        }
         val error = try {
             server.client(address).use { client ->
                 // Jobs added while the Mac was out of reach don't know yet whether their model edits.
@@ -218,7 +230,7 @@ class Generator(
                     var lastStep = started
                     val kind = listOf(draft.config.model, draft.config.width, draft.config.height)
                     client.generate(
-                        draft.config, seed, draft.prompt, draft.negativePrompt, item.modelVersion, source, draft.strengthFor(false),
+                        draft.config, seed, draft.prompt, draft.negativePrompt, item.modelVersion, source, draft.strengthFor(false), mask,
                     )
                         .collect { event ->
                             when (event) {
@@ -301,6 +313,7 @@ class Generator(
             source = job.draft.source,
             strength = job.draft.strength.takeIf { job.draft.source != null },
             took = took,
+            mask = if (job.draft.source == null) emptyList() else job.draft.mask,
         )
         gallery.add(item, image)
     }
