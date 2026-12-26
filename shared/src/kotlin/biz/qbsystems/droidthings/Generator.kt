@@ -218,10 +218,14 @@ class Generator(
             server.client(address).use { client ->
                 // Jobs added while the Mac was out of reach don't know yet whether their model edits.
                 val draft = if (source == null || item.draft.strength != null) item.draft else {
-                    val catalog = (server.info.value ?: client.connect()).catalog
+                    val catalog = (server.info.value ?: server.ask(client)).catalog
                     item.draft.copy(strength = item.draft.strengthFor(catalog.edits(config)))
                 }
                 val job = item.copy(draft = draft)
+                val specifications = if (config.loras.isEmpty()) emptyList() else {
+                    val known = (server.info.value ?: server.ask(client)).catalog.loras
+                    config.loras.mapNotNull { lora -> known.find { it.file == lora.file }?.specification }
+                }
                 for (index in item.done until draft.count) {
                     val seed = draft.seed?.let { (it + index) and 0xffffffffL } ?: Random.nextLong(1L shl 32)
                     runningState.value = Running(item.id, index + 1, draft.count, draft.steps)
@@ -230,7 +234,7 @@ class Generator(
                     var lastStep = started
                     val kind = listOf(draft.config.model, draft.config.width, draft.config.height)
                     client.generate(
-                        draft.config, seed, draft.prompt, draft.negativePrompt, item.modelVersion, source, draft.strengthFor(false), mask,
+                        draft.config, seed, draft.prompt, draft.negativePrompt, item.modelVersion, source, draft.strengthFor(false), mask, specifications,
                     )
                         .collect { event ->
                             when (event) {

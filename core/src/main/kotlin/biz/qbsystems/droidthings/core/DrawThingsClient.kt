@@ -4,10 +4,16 @@ import biz.qbsystems.droidthings.proto.ChunkState
 import biz.qbsystems.droidthings.proto.DeviceType
 import biz.qbsystems.droidthings.proto.EchoReply
 import biz.qbsystems.droidthings.proto.EchoRequest
+import biz.qbsystems.droidthings.proto.FileChunk
+import biz.qbsystems.droidthings.proto.FileListRequest
+import biz.qbsystems.droidthings.proto.FileUploadRequest
 import biz.qbsystems.droidthings.proto.ImageGenerationRequest
 import biz.qbsystems.droidthings.proto.ImageGenerationResponse
 import biz.qbsystems.droidthings.proto.ImageGenerationServiceGrpc
 import biz.qbsystems.droidthings.proto.ImageGenerationSignpostProto.SignpostCase
+import biz.qbsystems.droidthings.proto.InitUploadRequest
+import biz.qbsystems.droidthings.proto.MetadataOverride
+import biz.qbsystems.droidthings.proto.UploadResponse
 import com.google.protobuf.ByteString
 import io.grpc.Attributes
 import io.grpc.CallOptions
@@ -27,7 +33,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
@@ -36,8 +45,12 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import java.io.Closeable
+import java.io.EOFException
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
@@ -136,10 +149,11 @@ class DrawThingsClient(
      * Runs one generation. Cancelling the collector cancels it on the server too.
      * The [source] and the [mask] must have the width and height of the [config], or Draw Things stops working.
      * With a mask, only the painted part of the source is drawn anew.
+     * The [specifications] describe LoRAs that the Mac has as a file but does not know.
      */
     fun generate(
         config: GenerationConfig, seed: Long, prompt: String, negativePrompt: String, modelVersion: String?,
-        source: PixelImage? = null, strength: Float = 1f, mask: Mask? = null,
+        source: PixelImage? = null, strength: Float = 1f, mask: Mask? = null, specifications: List<JsonObject> = emptyList(),
     ): Flow<GenerationEvent> = flow {
         require(source == null || (source.width == config.width && source.height == config.height)) {
             "The source image has the wrong size"
@@ -149,7 +163,7 @@ class DrawThingsClient(
         }
         val images = mutableListOf<PixelImage>()
         var partial = ByteString.EMPTY
-        responses(config, seed, prompt, negativePrompt, source, strength, mask).collect { response ->
+        responses(config, seed, prompt, negativePrompt, source, strength, mask, specifications).collect { response ->
             for (data in response.generatedImagesList) partial = partial.concat(data)
             if (response.generatedImagesCount > 0) {
                 if (response.chunkState == ChunkState.LAST_CHUNK) {
@@ -196,7 +210,7 @@ class DrawThingsClient(
 
     private fun responses(
         config: GenerationConfig, seed: Long, prompt: String, negativePrompt: String, source: PixelImage?, strength: Float,
-        mask: Mask?,
+        mask: Mask?, specifications: List<JsonObject>,
     ): Flow<ImageGenerationResponse> = callbackFlow {
         val request = ImageGenerationRequest.newBuilder()
             .setScaleFactor(1)
@@ -209,6 +223,9 @@ class DrawThingsClient(
             .setDevice(if (device == ClientDevice.PHONE) DeviceType.PHONE else DeviceType.LAPTOP)
             .setChunked(true)
         if (address.secret.isNotEmpty()) request.sharedSecret = address.secret
+        if (specifications.isNotEmpty()) {
+            request.override = MetadataOverride.newBuilder().setLoras(ByteString.copyFromUtf8(JsonArray(specifications).toString())).build()
+        }
         /** Adds the data and returns its hash, by which the request refers to it. */
         fun attach(data: ByteArray): ByteString {
             request.addContents(ByteString.copyFrom(data))
@@ -250,6 +267,112 @@ class DrawThingsClient(
             call?.cancel("Cancelled", null)
         }
     }.buffer(Channel.UNLIMITED)
+
+    /** Whether the server has a file of this name. */
+    suspend fun has(file: String): Boolean = try {
+        val request = FileListRequest.newBuilder().addFiles(file)
+        if (address.secret.isNotEmpty()) request.sharedSecret = address.secret
+        val reply = runInterruptible(Dispatchers.IO) {
+            ImageGenerationServiceGrpc.newBlockingStub(connection).withDeadlineAfter(CONNECT_SECONDS, TimeUnit.SECONDS).filesExist(request.build())
+        }
+        reply.existencesList.firstOrNull() ?: false
+    } catch (e: StatusRuntimeException) {
+        // Cancelling interrupts the call, which then fails.
+        currentCoroutineContext().ensureActive()
+        throw translate(e)
+    }
+
+    /**
+     * Puts a file into the models folder of the server, which replaces one of the same name. The server compares
+     * the [sha256] before it takes the file over. Cancelling removes what has arrived so far.
+     * [onProgress] gets the bytes that have arrived.
+     */
+    suspend fun upload(file: String, size: Long, sha256: ByteArray, data: InputStream, onProgress: (Long) -> Unit) = coroutineScope {
+        val lastNews = AtomicLong(System.nanoTime())
+        val replies = Channel<UploadResponse>(Channel.UNLIMITED)
+        var call: ClientCallStreamObserver<FileUploadRequest>? = null
+        val requests = ImageGenerationServiceGrpc.newStub(connection).uploadFile(
+            object : ClientResponseObserver<FileUploadRequest, UploadResponse> {
+                override fun beforeStart(stream: ClientCallStreamObserver<FileUploadRequest>) {
+                    call = stream
+                }
+
+                override fun onNext(value: UploadResponse) {
+                    lastNews.set(System.nanoTime())
+                    replies.trySend(value)
+                }
+
+                override fun onError(t: Throwable) {
+                    replies.close(translate(t))
+                }
+
+                override fun onCompleted() {
+                    replies.close()
+                }
+            },
+        )
+        val watcher = CoroutineScope(Dispatchers.IO).launch {
+            watch(lastNews)
+            replies.close(DrawThingsException(DrawThingsException.Reason.UNREACHABLE))
+        }
+        fun request() = FileUploadRequest.newBuilder().apply { if (address.secret.isNotEmpty()) sharedSecret = address.secret }
+        suspend fun reply() {
+            val reply = replies.receiveCatching()
+            reply.exceptionOrNull()?.let { throw it }
+            val value = reply.getOrNull() ?: throw DrawThingsException(DrawThingsException.Reason.SERVER_ERROR, "The upload ended early")
+            if (!value.chunkUploadSuccess) throw DrawThingsException(DrawThingsException.Reason.SERVER_ERROR, value.message)
+            onProgress(value.receivedOffset)
+        }
+        try {
+            requests.onNext(
+                request().setInitRequest(
+                    InitUploadRequest.newBuilder().setFilename(file).setSha256(ByteString.copyFrom(sha256)).setTotalSize(size),
+                ).build(),
+            )
+            reply()
+            var sent = 0L
+            var unanswered = 0
+            while (sent < size) {
+                val chunk = runInterruptible(Dispatchers.IO) { data.chunk(minOf(CHUNK.toLong(), size - sent).toInt()) }
+                requests.onNext(request().setChunk(FileChunk.newBuilder().setContent(chunk).setFilename(file).setOffset(sent)).build())
+                sent += chunk.size()
+                // The answers keep a fast download from piling up in memory.
+                if (++unanswered >= CHUNKS_AHEAD) {
+                    reply()
+                    unanswered--
+                }
+            }
+            repeat(unanswered) { reply() }
+            requests.onCompleted()
+            // Now the server reads the whole file again to compare it, and only then ends the call.
+            for (more in replies) Unit
+        } catch (e: IllegalStateException) {
+            // The call broke between two chunks. The reason is on its way.
+            currentCoroutineContext().ensureActive()
+            throw replies.toErrorOr(e)
+        } finally {
+            watcher.cancel()
+            call?.cancel("Ended", null)
+        }
+    }
+
+    private suspend fun Channel<UploadResponse>.toErrorOr(fallback: Throwable): Throwable = try {
+        for (more in this) Unit
+        fallback
+    } catch (e: DrawThingsException) {
+        e
+    }
+
+    private fun InputStream.chunk(size: Int): ByteString {
+        val bytes = ByteArray(size)
+        var filled = 0
+        while (filled < size) {
+            val count = read(bytes, filled, size - filled)
+            if (count < 0) throw EOFException("The file ended early")
+            filled += count
+        }
+        return ByteString.copyFrom(bytes)
+    }
 
     /**
      * Returns once the server is gone. When a network disappears, the connection does not notice for many
@@ -303,5 +426,7 @@ class DrawThingsClient(
         const val CONNECT_SECONDS = 10L
         const val KNOCK_MILLIS = 4_000
         const val MAX_MISSED = 3
+        const val CHUNK = 1024 * 1024
+        const val CHUNKS_AHEAD = 4
     }
 }

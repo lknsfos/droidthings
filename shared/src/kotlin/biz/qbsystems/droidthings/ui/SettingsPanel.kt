@@ -103,7 +103,7 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
                 onRemove = { actions.editConfig { c -> c.copy(loras = c.loras.filterNot { it.file == lora.file }) } },
             )
         }
-        if (state.catalog.loras.size > config.loras.size) TextButton({
+        if (state.hasServer) TextButton({
             actions.browse()
             pickLora = true
         }) { Text("Add LoRA") }
@@ -127,6 +127,8 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
             TextButton({ actions.resetModel(model) }) { Text("Restore recommended settings") }
         }
     }
+    // A shared link can come while the list is open. It would hide the progress.
+    LaunchedEffect(state.importing.open) { if (state.importing.open) pickLora = false }
     if (pickLora) {
         val (matching, others) = state.catalog.lorasFor(state.model)
         LoraSheet(
@@ -139,6 +141,10 @@ fun SettingsPanel(state: CreateState, actions: CreateActions) {
                 pickLora = false
             },
             onDismiss = { pickLora = false },
+            onCivitai = {
+                pickLora = false
+                actions.getLora()
+            },
         )
     }
 }
@@ -258,10 +264,13 @@ fun ModelSheet(models: List<ModelInfo>, selected: String, onSelect: (ModelInfo) 
 fun LoraSheet(
     architecture: String, matching: List<LoraInfo>, others: List<LoraInfo>,
     onSelect: (LoraInfo) -> Unit, onDismiss: () -> Unit, expanded: Boolean = false,
-    triggerWords: (String) -> String = { "" },
+    triggerWords: (String) -> String = { "" }, onCivitai: (() -> Unit)? = null,
 ) {
     var search by rememberSaveable { mutableStateOf("") }
     PickerSheet("LoRAs", search, { search = it }, matching.size + others.size > 8, onDismiss) {
+        if (onCivitai != null && search.isBlank()) item {
+            TextButton(onCivitai, Modifier.padding(horizontal = 12.dp)) { Text("Add LoRA from Civitai") }
+        }
         loraRows(architecture, matching, others, search, expanded, triggerWords, onSelect)
     }
 }

@@ -36,6 +36,8 @@ data class LoraInfo(
     val edits: Boolean = false,
     /** Words that wake the LoRA up when they are in the prompt. Often the Mac knows none. */
     val triggerWords: String = "",
+    /** Set when the Mac has the file but does not know what it is. It then has to be told with every request. */
+    val specification: JsonObject? = null,
 )
 
 /** What the server has on disk. Empty when "Model Browsing" is off in Draw Things. */
@@ -53,6 +55,13 @@ data class Catalog(
     fun edits(config: GenerationConfig) = models.any { it.file == config.model && it.edits } ||
         loras.any { lora -> lora.edits && config.loras.any { it.file == lora.file } }
 
+    /** Adds LoRAs that arrived on the Mac as a bare file. [known] says what they are, by file. */
+    fun withLoras(known: Map<String, JsonObject>): Catalog {
+        val added = known.filterKeys { file -> file in files && loras.none { it.file == file } }.values
+            .mapNotNull { spec -> lora(spec)?.copy(specification = spec) }
+        return if (added.isEmpty()) this else copy(loras = (loras + added).sortedBy { it.name.lowercase() })
+    }
+
     companion object {
         /** Draw Things' names for the ways in which a model can look at the source image while it draws. */
         private val EDITING = setOf("editing", "kontext", "kontext_kv", "qwenimage_edit_plus", "qwenimage_edit_2511")
@@ -63,20 +72,25 @@ data class Catalog(
                 val scale = (item["default_scale"] as? JsonPrimitive)?.intOrNull ?: 16
                 ModelInfo(file, item.text("name") ?: file, item.text("version"), GenerationConfig.snap(scale * 64), item.text("modifier") in EDITING)
             }.distinctBy { it.file }.sortedBy { it.name.lowercase() },
-            loras = entries(loras).mapNotNull { item ->
-                val file = item.text("file") ?: return@mapNotNull null
-                val weight = ((item["weight"] as? JsonObject)?.get("value") as? JsonPrimitive)?.floatOrNull
-                LoraInfo(file, item.text("name") ?: file, item.text("version"), weight ?: 0.6f, item.text("modifier") in EDITING, item.text("prefix")?.trim().orEmpty())
-            }.distinctBy { it.file }.sortedBy { it.name.lowercase() },
+            loras = entries(loras).mapNotNull(::lora).distinctBy { it.file }.sortedBy { it.name.lowercase() },
             files = files.toSet(),
         )
 
-        private fun entries(json: ByteArray): List<JsonObject> =
+        internal fun lora(item: JsonObject): LoraInfo? {
+            val file = item.text("file") ?: return null
+            val weight = ((item["weight"] as? JsonObject)?.get("value") as? JsonPrimitive)?.floatOrNull
+            return LoraInfo(
+                file, item.text("name") ?: file, item.text("version"), weight ?: 0.6f, item.text("modifier") in EDITING,
+                item.text("prefix")?.trim().orEmpty(),
+            )
+        }
+
+        internal fun entries(json: ByteArray): List<JsonObject> =
             if (json.isEmpty()) emptyList()
             else runCatching { LenientJson.parseToJsonElement(json.decodeToString()) as JsonArray }
                 .getOrNull().orEmpty().filterIsInstance<JsonObject>()
 
-        private fun JsonObject.text(key: String) =
+        internal fun JsonObject.text(key: String) =
             (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
     }
 }

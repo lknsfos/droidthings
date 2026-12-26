@@ -5,6 +5,7 @@ import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ServerAddress
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlin.math.ceil
 
 /** What is on the Create screen. */
@@ -93,6 +94,16 @@ class SettingsStore(private val storage: TextStorage) {
     var triggerWords: Map<String, String>
         get() = read("triggerWords") ?: emptyMap()
         set(value) = write("triggerWords", value)
+
+    /** For the files that Civitai gives only to people with an account. */
+    var civitaiKey: String?
+        get() = read("civitaiKey")
+        set(value) = write("civitaiKey", value)
+
+    /** What the LoRAs are that this app put on the Mac, by file. Draw Things itself lists only their files. */
+    var addedLoras: Map<String, JsonObject>
+        get() = read("addedLoras") ?: emptyMap()
+        set(value) = write("addedLoras", value)
 
     /** The settings last used with each model. */
     fun modelConfig(file: String): GenerationConfig? = read("model:$file")

@@ -94,8 +94,12 @@ class ServerRepository(
         if (result is Connection.Connected || !busy()) connectionState.value = result
     }
 
+    /** Connects and lists what the server has, with the LoRAs that it does not know by itself. */
+    suspend fun ask(client: DrawThingsClient): ServerInfo =
+        client.connect().let { it.copy(catalog = it.catalog.withLoras(settings.addedLoras)) }
+
     private suspend fun ask(target: ServerAddress): Connection = try {
-        val info = client(target).use { it.connect() }
+        val info = client(target).use { ask(it) }
         if (target == addressState.value) infoState.value = info
         Connection.Connected(info)
     } catch (e: DrawThingsException) {

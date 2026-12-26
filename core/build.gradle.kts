@@ -25,6 +25,8 @@ dependencies {
     implementation("com.google.protobuf:protobuf-javalite:$protobufVersion")
     implementation("com.google.flatbuffers:flatbuffers-java:25.2.10")
     testImplementation(kotlin("test"))
+    // Reads what TensorFile writes.
+    testImplementation("org.xerial:sqlite-jdbc:3.50.3.0")
 }
 
 protobuf {

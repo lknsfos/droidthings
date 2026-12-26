@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import biz.qbsystems.droidthings.Connection
 import biz.qbsystems.droidthings.Draft
 import biz.qbsystems.droidthings.ImagePicker
+import biz.qbsystems.droidthings.ImportState
 import biz.qbsystems.droidthings.Running
 import biz.qbsystems.droidthings.SourceImage
 import biz.qbsystems.droidthings.core.Catalog
@@ -75,6 +76,7 @@ data class CreateState(
     val backgroundLimited: Boolean = false,
     /** Trigger words that the person typed, by the file of the LoRA. */
     val typedTriggerWords: Map<String, String> = emptyMap(),
+    val importing: ImportState = ImportState(),
 ) {
     val model: ModelInfo? get() = catalog.models.find { it.file == draft.config.model }
 
@@ -95,6 +97,10 @@ class CreateActions(
     val browse: () -> Unit = {},
     /** Remembers the trigger words of the LoRA with this file. */
     val setTriggerWords: (String, String) -> Unit = { _, _ -> },
+    /** Asks for a link to Civitai. */
+    val getLora: () -> Unit = {},
+    val stopImport: () -> Unit = {},
+    val closeImportFailure: () -> Unit = {},
     val generate: () -> Unit = {},
     val pasteSettings: () -> Unit = {},
     val copySettings: () -> Unit = {},
@@ -154,6 +160,12 @@ fun CreateScreen(state: CreateState, actions: CreateActions, modifier: Modifier 
             }
             AnimatedVisibility(showSettings) { SettingsPanel(state, actions) }
             Spacer(Modifier.height(4.dp))
+        }
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            state.importing.working?.let { ImportCard(it, actions.stopImport) }
+            state.importing.failure?.let {
+                ImportFailureCard(it, actions.openServer.takeIf { state.importing.failureNeedsKey }, actions.closeImportFailure)
+            }
         }
         BottomAction(state, actions)
     }

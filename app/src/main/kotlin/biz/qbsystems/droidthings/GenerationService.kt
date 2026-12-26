@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 class GenerationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val generator get() = (application as DroidThingsApp).services.generator
+    private val imports get() = (application as DroidThingsApp).services.imports
     private var watcher: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -49,15 +51,18 @@ class GenerationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ServiceCompat.startForeground(
-            this, NOTIFICATION, notification(generator.running.value), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            this, NOTIFICATION, notification(generator.running.value, imports.state.value.working), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
-        if (intent?.action == ACTION_CANCEL) generator.cancel()
+        if (intent?.action == ACTION_CANCEL) if (generator.running.value != null) generator.cancel() else imports.cancel()
         watcher?.cancel()
         watcher = scope.launch {
-            generator.running.distinctUntilChangedBy { it?.label }.collect { running ->
-                if (running == null) stopSelf(startId)
-                else getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(running))
-            }
+            combine(generator.running, imports.state) { running, imports -> running to imports.working }
+                // Android drops notifications that come too fast.
+                .distinctUntilChangedBy { (running, importing) -> listOf(running?.label, importing?.label, importing?.run { (fraction * 50).toInt() }) }
+                .collect { (running, importing) ->
+                    if (running == null && importing == null) stopSelf(startId)
+                    else getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(running, importing))
+                }
         }
         return START_NOT_STICKY
     }
@@ -75,18 +80,19 @@ class GenerationService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(running: Running?): Notification {
+    private fun notification(running: Running?, importing: Importing?): Notification {
+        val importOnly = importing?.takeIf { running == null }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val cancel = PendingIntent.getService(
             this, 1, Intent(this, GenerationService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE,
         )
-        val fraction = running?.fraction
+        val fraction = if (importOnly != null) importOnly.fraction else running?.fraction
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_create)
-            .setContentTitle("Making an image")
-            .setContentText(listOfNotNull(running?.label, running?.timeLeft(System.currentTimeMillis())).joinToString(" · "))
+            .setContentTitle(importOnly?.let { "Adding ${it.name}" } ?: "Making an image")
+            .setContentText(importOnly?.label ?: listOfNotNull(running?.label, running?.timeLeft(System.currentTimeMillis())).joinToString(" · "))
             .setProgress(100, ((fraction ?: 0f) * 100).toInt(), fraction == null)
             .setContentIntent(open)
             .addAction(0, "Cancel", cancel)

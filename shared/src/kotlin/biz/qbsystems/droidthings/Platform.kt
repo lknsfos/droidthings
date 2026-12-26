@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.IntSize
+import biz.qbsystems.droidthings.core.Civitai
 import biz.qbsystems.droidthings.core.ClientDevice
 import biz.qbsystems.droidthings.core.PixelImage
 import biz.qbsystems.droidthings.core.ServerAddress
@@ -58,7 +59,7 @@ interface Platform {
 
     fun discoverServers(): Flow<List<FoundServer>>
 
-    /** The queue started. Android keeps the app awake until it ends. */
+    /** The queue started, or a LoRA is being added. Android keeps the app awake until both have ended. */
     fun onWorkStarted()
 
     /** Asks to let the app work in the background. Null when the system does not limit it, or no longer does. */
@@ -95,12 +96,15 @@ data class FoundServer(val name: String, val address: ServerAddress) {
 }
 
 /** Everything that lives as long as the app does. */
-class Services(val platform: Platform, storage: TextStorage, files: File, cache: File, scope: CoroutineScope) {
+class Services(
+    val platform: Platform, storage: TextStorage, files: File, cache: File, scope: CoroutineScope, civitai: String = Civitai.SITE,
+) {
     val crashes = CrashReport(files)
     val settings by lazy { SettingsStore(storage) }
     val gallery by lazy { GalleryStore(File(files, "images"), platform) }
     val collections by lazy { CollectionStore(settings) }
     val sources by lazy { SourceStore(File(files, "sources"), platform) }
     val server by lazy { ServerRepository(File(cache, "configs.json"), platform, settings, scope) }
+    val imports by lazy { LoraImports(platform, server, settings, File(cache, "lora"), scope, civitai) }
     val generator by lazy { Generator(platform, server, settings, gallery, sources, scope) }
 }

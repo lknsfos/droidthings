@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.emptyFlow
 fun ServerScreen(
     address: ServerAddress?, connection: Connection, onConnect: (ServerAddress) -> Unit, modifier: Modifier = Modifier,
     discover: () -> Flow<List<FoundServer>> = ::emptyFlow,
+    hasCivitaiKey: Boolean = false, onCivitaiKey: (String?) -> Unit = {},
     crash: @Composable () -> Unit = {},
 ) {
     var found by remember { mutableStateOf(emptyList<FoundServer>()) }
@@ -143,6 +144,7 @@ fun ServerScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        CivitaiKeySection(hasCivitaiKey, onCivitaiKey)
         Spacer(Modifier.height(12.dp))
     }
 }

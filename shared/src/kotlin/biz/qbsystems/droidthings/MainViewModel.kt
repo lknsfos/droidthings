@@ -3,6 +3,7 @@ package biz.qbsystems.droidthings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import biz.qbsystems.droidthings.core.Catalog
+import biz.qbsystems.droidthings.core.CivitaiLink
 import biz.qbsystems.droidthings.core.GenerationConfig
 import biz.qbsystems.droidthings.core.ModelInfo
 import biz.qbsystems.droidthings.core.ServerAddress
@@ -27,6 +28,7 @@ class MainViewModel(private val app: Services) : ViewModel() {
     val gallery = app.gallery
     val sources = app.sources
     val collections = app.collections
+    val imports = app.imports
 
     private val draftState = MutableStateFlow(app.settings.draft ?: Draft())
     val draft = draftState.asStateFlow()
@@ -68,6 +70,14 @@ class MainViewModel(private val app: Services) : ViewModel() {
     init {
         sources.keepOnly((generator.queue.value.map { it.draft } + draftState.value).mapNotNull { it.source })
         viewModelScope.launch { gallery.load() }
+        viewModelScope.launch {
+            imports.message.collect { message ->
+                if (message != null) {
+                    messageState.value = message
+                    imports.messageShown()
+                }
+            }
+        }
         viewModelScope.launch { draftState.debounce(400).collect { app.settings.draft = it } }
         viewModelScope.launch {
             combine(server.info, server.recommended) { info, _ -> info }.collect { info ->
@@ -168,7 +178,7 @@ class MainViewModel(private val app: Services) : ViewModel() {
     fun pasteSettings() = tell {
         val text = platform.pasteText()
         if (text.isNullOrBlank()) "The clipboard is empty" else {
-            importSettings(text)
+            takeShared(text)
             null
         }
     }
@@ -179,6 +189,17 @@ class MainViewModel(private val app: Services) : ViewModel() {
         } catch (_: IOException) {
             messageState.value = "The clipboard is busy. Try again."
         }
+    }
+
+    /** Takes a link to Civitai or the settings of an image. */
+    fun takeShared(text: String) {
+        if (CivitaiLink.parse(text) == null || importSettings(text, Draft(), Catalog()) != null) return importSettings(text)
+        if (server.address.value == null) {
+            messageState.value = "Connect to the Mac first. Then share the link again."
+            return
+        }
+        tabState.value = Tab.CREATE
+        imports.open(text.trim())
     }
 
     /** Fills the Create screen from copied or shared text. */

@@ -27,8 +27,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Settings that someone sent as text. -->
-            <intent-filter android:label="@string/import_settings">
+            <!-- Settings that someone sent as text, or a link to a LoRA. -->
+            <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />

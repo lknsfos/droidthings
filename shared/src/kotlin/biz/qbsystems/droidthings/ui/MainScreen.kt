@@ -48,6 +48,7 @@ import biz.qbsystems.droidthings.settingsText
 import biz.qbsystems.droidthings.readableFile
 import biz.qbsystems.droidthings.Draft
 import biz.qbsystems.droidthings.core.Catalog
+import biz.qbsystems.droidthings.core.OnlineLora
 
 enum class Tab(val label: String, val icon: ImageVector) {
     CREATE("Create", AppIcons.Create),
@@ -58,7 +59,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 
 /** [wide] puts the tabs on the left and keeps forms at a readable width. */
 @Composable
-fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -> Unit) = DroidThingsTheme {
+fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onImport: (OnlineLora) -> Unit = viewModel.imports::add, onGenerate: () -> Unit) = DroidThingsTheme {
     val platform = viewModel.platform
     val address by viewModel.server.address.collectAsStateWithLifecycle()
     val connection by viewModel.server.connection.collectAsStateWithLifecycle()
@@ -70,6 +71,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
     val asGrid by viewModel.galleryAsGrid.collectAsStateWithLifecycle()
     val blur by viewModel.blurImages.collectAsStateWithLifecycle()
     val queuePreview by viewModel.queuePreview.collectAsStateWithLifecycle()
+    val importing by viewModel.imports.state.collectAsStateWithLifecycle()
     val triggerWords by viewModel.triggerWords.collectAsStateWithLifecycle()
     val crash by viewModel.crash.collectAsStateWithLifecycle()
     val items by viewModel.gallery.items.collectAsStateWithLifecycle()
@@ -136,6 +138,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             waiting = queue.count { it.error == null && it.id != running?.id },
                             backgroundLimited = backgroundHint && allowBackground != null,
                             typedTriggerWords = triggerWords,
+                            importing = importing,
                         ),
                         actions = CreateActions(
                             edit = viewModel::edit,
@@ -145,6 +148,9 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                             typeModel = viewModel::typeModel,
                             browse = viewModel::checkServer,
                             setTriggerWords = viewModel::setTriggerWords,
+                            getLora = { viewModel.imports.open() },
+                            stopImport = viewModel.imports::cancel,
+                            closeImportFailure = viewModel.imports::closeFailure,
                             generate = onGenerate,
                             pasteSettings = viewModel::pasteSettings,
                             copySettings = { viewModel.copyText(draft.settings()) },
@@ -170,7 +176,7 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                         onShareSettings = platform.shareText?.let { share -> { share(it.settings()) } },
                         onCopyText = viewModel::copyText,
                     )
-                    Tab.SERVER -> ServerScreen(address, connection, viewModel::connect, form, platform::discoverServers) {
+                    Tab.SERVER -> ServerScreen(address, connection, viewModel::connect, form, platform::discoverServers, importing.hasKey, viewModel.imports::setKey) {
                         crash?.let { CrashCard(platform.actions.shareReport, { viewModel.shareReport(it) }, viewModel::dismissCrash) }
                     }
                 }
@@ -215,6 +221,9 @@ fun MainScreen(viewModel: MainViewModel, wide: Boolean = false, onGenerate: () -
                 onCopyText = viewModel::copyText,
             )
         }
+        if (importing.open) CivitaiDialog(
+            importing, viewModel.imports::look, viewModel.imports::forgetFound, onImport, viewModel.imports::setKey, viewModel.imports::close,
+        )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     } }
 }

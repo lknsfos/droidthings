@@ -25,25 +25,34 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // Not again when the screen turns, or when the app is opened from the list of recent ones.
-        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) takeSettings(intent)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) takeShared(intent)
         setContent {
-            MainScreen(viewModel, onGenerate = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                viewModel.generate()
-            })
+            MainScreen(
+                viewModel,
+                onImport = {
+                    askForNotifications()
+                    viewModel.imports.add(it)
+                },
+                onGenerate = {
+                    askForNotifications()
+                    viewModel.generate()
+                },
+            )
         }
+    }
+
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        takeSettings(intent)
+        takeShared(intent)
     }
 
     /** Another app shared text with this one. */
-    private fun takeSettings(intent: Intent) {
-        if (intent.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT)?.let(viewModel::importSettings)
+    private fun takeShared(intent: Intent) {
+        if (intent.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT)?.let(viewModel::takeShared)
     }
 
     override fun onStart() {

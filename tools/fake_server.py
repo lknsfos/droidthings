@@ -69,6 +69,7 @@ def source_mask(request):
 class Service(rpc.ImageGenerationServiceServicer):
     def __init__(self, args):
         self.args = args
+        self.files = [m["file"] for m in MODELS + LORAS]
 
     def tensor(self, array):
         height, width, channels = array.shape
@@ -84,9 +85,35 @@ class Service(rpc.ImageGenerationServiceServicer):
             return pb.EchoReply(sharedSecretMissing=True)
         dump = lambda items: json.dumps(items).encode()
         return pb.EchoReply(
-            message=f"HELLO {request.name}", files=[m["file"] for m in MODELS + LORAS],
+            message=f"HELLO {request.name}", files=self.files,
             override=pb.MetadataOverride(models=dump(MODELS), loras=dump(LORAS)),
         )
+
+    def FilesExist(self, request, context):
+        return pb.FileExistenceResponse(files=request.files, existences=[f in self.files for f in request.files])
+
+    def UploadFile(self, requests, context):
+        """Like Draw Things, this checks the file and then lists only its name. Here it is thrown away."""
+        start, received, digest = None, 0, hashlib.sha256()
+        for request in requests:
+            if request.HasField("initRequest"):
+                start = request.initRequest
+                if not start.filename.endswith(".ckpt"):
+                    context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid file name")
+                print(f"Upload of {start.filename}, {start.totalSize} bytes", flush=True)
+                context.add_callback(lambda: print("Upload ended after", received, "bytes", flush=True))
+                yield pb.UploadResponse(chunkUploadSuccess=True, filename=start.filename)
+            else:
+                if request.chunk.offset != received:
+                    context.abort(grpc.StatusCode.DATA_LOSS, "Received chunk with unexpected offset")
+                time.sleep(self.args.chunk_seconds)
+                received += len(request.chunk.content)
+                digest.update(request.chunk.content)
+                yield pb.UploadResponse(chunkUploadSuccess=True, receivedOffset=received, filename=start.filename)
+        if received != start.totalSize or digest.digest() != start.sha256:
+            context.abort(grpc.StatusCode.DATA_LOSS, "File validation failed")
+        self.files.append(start.filename)
+        print("Uploaded", start.filename, flush=True)
 
     def GenerateImage(self, request, context):
         config = request.configuration
@@ -94,6 +121,8 @@ class Service(rpc.ImageGenerationServiceServicer):
         steps, seed = read(config, 4, "I"), read(config, 3, "I")
         print(f"Generate {request.prompt!r} {width}x{height} steps={steps} seed={seed} "
               f"guidance={read(config, 5, 'f'):.2f} sampler={read(config, 8, 'b')} shift={read(config, 49, 'f'):.2f}", flush=True)
+        if request.HasField("override"):
+            print("  told about", [lora["file"] for lora in json.loads(request.override.loras)], flush=True)
         source, strength = source_image(request), read(config, 6, "f")
         if source is not None:
             print(f"  from an image {source.shape}, strength {strength:.2f}, values {source.min():.2f} to {source.max():.2f}", flush=True)
@@ -150,6 +179,7 @@ if __name__ == "__main__":
     parser.add_argument("--no-tls", action="store_true")
     parser.add_argument("--no-compression", action="store_true")
     parser.add_argument("--step-seconds", type=float, default=0.5)
+    parser.add_argument("--chunk-seconds", type=float, default=0.05)
     args = parser.parse_args()
     server = grpc.server(futures.ThreadPoolExecutor(4), options=[("grpc.max_receive_message_length", 1024 ** 3)])
     rpc.add_ImageGenerationServiceServicer_to_server(Service(args), server)
